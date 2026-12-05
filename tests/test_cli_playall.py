@@ -1,0 +1,292 @@
+"""play-all through the real CLI: paging, filters, modes, shuffle and failures."""
+
+from __future__ import annotations
+
+import json
+
+from .fake_core import FakeRoonCore, foreign_search_roots, node, play_actions, search_category
+from .helpers import json_out, run_cli
+
+TRACKS = ["Library", "Long Tracks", "--match-title", "Track 210"]
+
+# The live defect query and the two tracks the fake Core returns for it.
+QUERY = "test track"
+RIGHT_TRACK = "Test Track (Remastered 1995)"
+OTHER_TRACK = "Other Track"
+
+
+def _calls(core: FakeRoonCore, method: str) -> list[dict]:
+    return [body for name, body in core.calls if name == method]
+
+
+def _right_roots() -> list[dict]:
+    """Our query's list: a matching top hit, then a Tracks group with two rows."""
+    return [
+        node(
+            "right-hit",
+            RIGHT_TRACK,
+            "action_list",
+            subtitle="Test Artist",
+            children=[
+                node(
+                    "right-hit-self",
+                    RIGHT_TRACK,
+                    "action_list",
+                    subtitle="Test Artist",
+                    children=play_actions("act-right"),
+                )
+            ],
+        ),
+        search_category(
+            "Tracks",
+            2,
+            [
+                node(
+                    "right-track-1",
+                    RIGHT_TRACK,
+                    "action_list",
+                    subtitle="Test Artist",
+                    children=play_actions("act-right-1"),
+                ),
+                node(
+                    "right-track-2",
+                    OTHER_TRACK,
+                    "action_list",
+                    subtitle="Test Artist",
+                    children=play_actions("act-right-2"),
+                ),
+            ],
+        ),
+    ]
+
+
+def _action_keys(core: FakeRoonCore, suffix: str) -> list[str]:
+    return [
+        str(body["key"] if name == "select_action" else body["item_key"])
+        for name, body in core.calls
+        if isinstance(body, dict)
+        and name in {"select_action", "browse"}
+        and str(body.get("key") or body.get("item_key") or "").endswith(suffix)
+    ]
+
+
+def test_play_all_dry_run_reads_every_page_and_sends_nothing(paired: dict[str, str], core: FakeRoonCore) -> None:
+    code, data, err = json_out(["--dry-run", "play-all", "--zone", "Zone One", *TRACKS], paired)
+    assert code == 0, err
+    assert data["dry_run"] is True
+    assert data["executed"] is False
+    assert data["matched"] == 4
+    assert data["selected"] == 4
+    assert [item["title"] for item in data["items"]] == [f"Track {index}" for index in range(2100, 2104)]
+    assert core.executed == []
+
+
+def test_play_all_plays_the_first_track_then_queues_the_rest(paired: dict[str, str], core: FakeRoonCore) -> None:
+    code, data, err = json_out(["play-all", "--zone", "Zone One", *TRACKS], paired)
+    assert code == 0, err
+    assert data["executed"] is True
+    assert core.executed == ["Play Now", "Queue", "Queue", "Queue"]
+
+
+def test_play_all_queue_mode_never_replaces_the_queue(paired: dict[str, str], core: FakeRoonCore) -> None:
+    code, data, err = json_out(["play-all", "--zone", "Zone One", *TRACKS, "--action", "Queue"], paired)
+    assert code == 0, err
+    assert data["action"] == "queue"
+    assert core.executed == ["Queue"] * 4
+
+
+def test_play_all_add_next_mode_sends_in_reverse(paired: dict[str, str], core: FakeRoonCore) -> None:
+    code, data, err = json_out(["play-all", "--zone", "Zone One", *TRACKS, "--action", "Add Next"], paired)
+    assert code == 0, err
+    assert data["action"] == "add-next"
+    assert core.executed == ["Add Next"] * 4
+    assert _action_keys(core, "-next") == [f"act-long-{index}-next" for index in range(2103, 2099, -1)]
+
+
+def test_play_all_shuffle_limit_applies_after_the_matched_set(paired: dict[str, str], core: FakeRoonCore) -> None:
+    code, data, err = json_out(
+        ["--dry-run", "play-all", "--zone", "Zone One", *TRACKS, "--shuffle", "--limit", "2"], paired
+    )
+    assert code == 0, err
+    assert data["matched"] == 4
+    assert data["selected"] == 2
+    assert data["shuffle"] is True
+    assert {item["title"] for item in data["items"]} <= {f"Track {index}" for index in range(2100, 2104)}
+
+
+def test_play_all_reports_items_it_cannot_queue(paired: dict[str, str], core: FakeRoonCore) -> None:
+    code, data, err = json_out(["--dry-run", "play-all", "--zone", "Zone One", "Library", "Mixed"], paired)
+    assert code == 0, err
+    assert [item["playable"] for item in data["items"]] == [True, False]
+    assert data["items"][1]["reason"] == "action_not_found"
+    assert data["complete"] is False
+
+
+def test_play_all_executes_only_the_playable_prefix(paired: dict[str, str], core: FakeRoonCore) -> None:
+    code, data, err = json_out(["play-all", "--zone", "Zone One", "Library", "Mixed"], paired)
+    assert code == 0, err
+    assert core.executed == ["Play Now"]
+    assert data["complete"] is False
+
+
+def test_play_all_refuses_a_first_item_it_cannot_play(paired: dict[str, str], core: FakeRoonCore) -> None:
+    code, _out, err = run_cli(["play-all", "--zone", "Zone One", "Library", "Queue Only"], paired)
+    assert code == 7
+    error = json.loads(err)["error"]
+    assert error["code"] == "first_item_not_playable"
+    assert core.executed == []
+
+
+def test_play_all_no_match_lists_the_fields_it_saw(paired: dict[str, str]) -> None:
+    code, _out, err = run_cli(
+        ["--dry-run", "play-all", "--zone", "Zone One", "Library", "Mixed", "--match", "nobody"], paired
+    )
+    assert code == 5
+    error = json.loads(err)["error"]
+    assert error["code"] == "no_items_matched"
+    assert "subtitle" in error["details"]["available_fields"]
+
+
+def test_play_all_search_track_category(paired: dict[str, str], core: FakeRoonCore) -> None:
+    code, data, err = json_out(
+        ["--dry-run", "play-all", "--zone", "Zone One", "--search", "test album", "--type", "track"], paired
+    )
+    assert code == 0, err
+    assert data["source"]["hierarchy"] == "search"
+    assert [item["title"] for item in data["items"]] == ["Test Title"]
+
+
+def test_play_all_search_refuses_a_foreign_list_it_cannot_shake(paired: dict[str, str], core: FakeRoonCore) -> None:
+    """The 0.2.1 guard: another client's list is never fed to play-all."""
+    core.search_sequences[QUERY] = [foreign_search_roots()]
+    code, _out, err = json_out(["play-all", "--zone", "Office", "--search", QUERY, "--type", "track"], paired)
+    assert code == 5
+    error = json.loads(err)["error"]
+    assert error["code"] == "search_results_unrelated"
+    assert error["details"]["returned"] == ["Lay Low"]
+    assert len(_calls(core, "search")) == 4
+    assert core.executed == []
+    assert core.zone("zone-office")["queue_items_remaining"] == 0
+
+
+def test_play_all_search_retries_a_foreign_list_then_plays(paired: dict[str, str], core: FakeRoonCore) -> None:
+    """A foreign list on the first load is retried; the next load is played."""
+    core.search_sequences[QUERY] = [foreign_search_roots(), _right_roots()]
+    code, data, err = json_out(["play-all", "--zone", "Office", "--search", QUERY, "--type", "track"], paired)
+    assert code == 0, err
+    # One retried planning load plus the re-read before acting.
+    assert len(_calls(core, "search")) == 3
+    assert [item["title"] for item in data["items"]] == [RIGHT_TRACK, OTHER_TRACK]
+    assert core.executed == ["Play Now", "Queue"]
+    assert data["state_after"] == "playing"
+    assert core.zone("zone-office")["now_playing"]["three_line"]["line1"] == RIGHT_TRACK
+
+
+def test_play_all_search_refuses_a_foreign_list_on_the_second_load(paired: dict[str, str], core: FakeRoonCore) -> None:
+    """The live race: our list plans the run, another client's list arrives before it acts."""
+    core.search_sequences[QUERY] = [_right_roots(), foreign_search_roots()]
+    code, _out, err = json_out(["play-all", "--zone", "Office", "--search", QUERY, "--type", "track"], paired)
+    assert code == 5
+    error = json.loads(err)["error"]
+    assert error["code"] == "search_results_unrelated"
+    assert error["details"]["returned"] == ["Lay Low"]
+    assert core.executed == []
+    assert core.zone("zone-office")["queue_items_remaining"] == 0
+
+
+def test_play_all_search_live_path_acts_on_exactly_the_dry_run_selection(
+    paired: dict[str, str], core: FakeRoonCore
+) -> None:
+    """The rows the dry run reports are the rows the real run selects, in that order."""
+    core.search_sequences[QUERY] = [_right_roots()]
+    command = ["play-all", "--zone", "Office", "--search", QUERY, "--type", "track"]
+    code, dry, err = json_out(["--dry-run", *command], paired)
+    assert code == 0, err
+    planned = [item["title"] for item in dry["items"] if item["playable"]]
+    assert planned == [RIGHT_TRACK, OTHER_TRACK]
+    assert core.executed == []
+    before = len(core.queue_titles("zone-office"))
+
+    code, live, err = json_out(command, paired)
+    assert code == 0, err
+    assert [item["title"] for item in live["items"] if item["playable"]] == planned
+    assert core.executed == ["Play Now", "Queue"]
+    assert core.queue_titles("zone-office")[before:] == planned
+    assert core.zone("zone-office")["now_playing"]["three_line"]["line1"] == planned[0]
+
+
+def test_play_all_search_refuses_a_row_that_is_gone_before_it_acts(paired: dict[str, str], core: FakeRoonCore) -> None:
+    """A list that is still ours but lost a planned row must not be acted on by key."""
+    shortened = _right_roots()
+    shortened[1]["children"] = shortened[1]["children"][:1]
+    core.search_sequences[QUERY] = [_right_roots(), shortened]
+    code, _out, err = json_out(["play-all", "--zone", "Office", "--search", QUERY, "--type", "track"], paired)
+    assert code == 5
+    error = json.loads(err)["error"]
+    assert error["code"] == "search_results_changed"
+    assert error["details"]["item"] == OTHER_TRACK
+    assert core.executed == []
+
+
+def test_play_all_search_fails_when_the_zone_plays_another_item(
+    paired: dict[str, str], core: FakeRoonCore, monkeypatch
+) -> None:
+    """The accepted action is not proof: a zone showing a foreign track must fail."""
+    from roonctl.cli import playall
+
+    monkeypatch.setattr(playall, "PLAY_ALL_VERIFY_TIMEOUT", 0.05)
+    monkeypatch.setattr(playall, "PLAY_ALL_VERIFY_POLL", 0.01)
+
+    def wrong_play(_body: dict, _action: str, _item: dict) -> None:
+        zone = core.zone("zone-office")
+        zone["state"] = "playing"
+        zone["now_playing"] = {"three_line": {"line1": "Lay Low", "line2": "Lil Skies", "line3": ""}}
+
+    monkeypatch.setattr(core, "_apply_browse_action", wrong_play)
+    core.search_sequences[QUERY] = [_right_roots()]
+    code, _out, err = json_out(["play-all", "--zone", "Office", "--search", QUERY, "--type", "track"], paired)
+    assert code == 9
+    error = json.loads(err)["error"]
+    assert error["code"] == "action_not_verified"
+    assert error["details"]["planned"] == [RIGHT_TRACK, OTHER_TRACK]
+    assert core.executed == ["Play Now", "Queue"]
+
+
+def test_play_all_queue_mode_fails_when_the_queue_does_not_grow(
+    paired: dict[str, str], core: FakeRoonCore, monkeypatch
+) -> None:
+    from roonctl.cli import playall
+
+    monkeypatch.setattr(playall, "PLAY_ALL_VERIFY_TIMEOUT", 0.05)
+    monkeypatch.setattr(playall, "PLAY_ALL_VERIFY_POLL", 0.01)
+    monkeypatch.setattr(core, "_apply_browse_action", lambda *_args, **_kwargs: None)
+    core.search_sequences[QUERY] = [_right_roots()]
+    code, _out, err = json_out(
+        ["play-all", "--zone", "Office", "--search", QUERY, "--type", "track", "--action", "Queue"], paired
+    )
+    assert code == 9
+    error = json.loads(err)["error"]
+    assert error["code"] == "action_not_verified"
+    assert "of 2 items" in error["details"]["missing"]
+    assert core.executed == ["Queue", "Queue"]
+
+
+def test_play_all_rejects_search_with_a_path(paired: dict[str, str]) -> None:
+    code, _out, err = run_cli(
+        ["--dry-run", "play-all", "--zone", "Zone One", "Library", "--search", "test album"], paired
+    )
+    assert code == 2
+    assert json.loads(err)["error"]["code"] == "usage"
+
+
+def test_play_all_rejects_type_without_search(paired: dict[str, str]) -> None:
+    code, _out, err = run_cli(["--dry-run", "play-all", "--zone", "Zone One", "--type", "track"], paired)
+    assert code == 2
+    assert json.loads(err)["error"]["code"] == "usage"
+
+
+def test_play_all_human_output_marks_the_dry_run(paired: dict[str, str]) -> None:
+    code, out, err = run_cli(["--human", "--dry-run", "play-all", "--zone", "Zone One", *TRACKS], paired)
+    assert code == 0, err
+    assert "Matched 4; selected 4" in out
+    assert "Dry run: no state-changing request was sent." in out

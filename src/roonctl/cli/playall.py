@@ -1,0 +1,241 @@
+"""The play-all command: act on every item that matches the filters."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
+
+import click
+
+from ..browsing import Browser, Level, load_search_results
+from ..client import RoonClient
+from ..errors import UsageError
+from ..models import Zone, as_mapping
+from ..playall import PlayAllPlan, execute_play_all, find_category, plan_play_all, refresh_search_plan
+from ..resolve import ResolvedZone
+from ..verify import (
+    VERIFY_POLL,
+    VERIFY_TIMEOUT,
+    play_shows,
+    queue_at_least,
+    queue_grew,
+    queue_holds,
+    wait_for_effect,
+    zone_now,
+)
+from . import State, app, emit
+from .filteropts import FilterOptions, filter_options
+
+SEARCH_TYPES = click.Choice(["album", "artist", "track", "playlist"], case_sensitive=False)
+
+# The Core applies browse selections asynchronously; the verification window only
+# bounds how long a wrong result waits before failing.
+PLAY_ALL_VERIFY_TIMEOUT = VERIFY_TIMEOUT
+PLAY_ALL_VERIFY_POLL = VERIFY_POLL
+
+
+def _verify_play_all(client: RoonClient, zone: ResolvedZone, plan: PlayAllPlan, before: Zone) -> Zone:
+    """Fail unless the zone shows what play-all planned.
+
+    A shared search list and session-scoped item keys mean the accepted actions are not
+    proof on their own: the zone is. A Play Now of a track must name that track (an
+    album only has to start), the queue must hold the items that were queued, and when
+    the whole queue is readable it must contain them by title.
+    """
+    playable = plan.playable
+    first = playable[0] if plan.mode == "play-now-then-queue" and playable else None
+    appended = [item for item in playable if item is not first]
+    appended_titles = [item.title for item in appended]
+    started_at = int(before.get("queue_items_remaining") or 0)
+
+    def check(current: Zone, queue: Callable[[], list[str] | None]) -> str | None:
+        if first is not None:
+            missing = play_shows(current, title=first.title, leaf=first.leaf)
+            if missing is not None:
+                return missing
+            # Play Now replaced the queue, so growth against the old one says nothing:
+            # the played item plus everything appended after it must be there.
+            missing = queue_at_least(current, minimum=len(playable))
+        elif appended:
+            missing = queue_grew(current, before_remaining=started_at, minimum=len(appended))
+        else:
+            missing = None
+        if missing is not None:
+            return missing
+        return queue_holds(queue(), appended_titles)
+
+    return wait_for_effect(
+        client,
+        zone,
+        check,
+        action=f"play-all ({plan.mode})",
+        planned=[item.title for item in playable],
+        timeout=PLAY_ALL_VERIFY_TIMEOUT,
+        poll=PLAY_ALL_VERIFY_POLL,
+    )
+
+
+def _load_source(
+    client: RoonClient,
+    zone: ResolvedZone,
+    *,
+    path: Sequence[str],
+    hierarchy: str,
+    search_query: str | None,
+    category: str | None,
+) -> tuple[Browser, Level, dict[str, object]]:
+    if search_query is not None:
+        # The same row check every other --search command uses: a foreign list from the
+        # Core-wide search engine is retried, then refused, never played.
+        browser, level = load_search_results(client.browse, search_query, zone_or_output_id=zone.zone_id)
+        if category is not None:
+            level = browser.enter(find_category(level, category), complete=True)
+        source: dict[str, object] = {"hierarchy": "search", "search": search_query, "type": category}
+    else:
+        browser = Browser(client.browse, hierarchy, zone_or_output_id=zone.zone_id)
+        if path:
+            level = browser.walk(path, complete=True)
+        else:
+            browser.reset()
+            level = browser.load_complete()
+        source = {"hierarchy": hierarchy, "path": list(path)}
+    source.update(
+        {
+            "title": level.listing.get("title"),
+            "count": level.listing.get("count"),
+            "loaded": len(level.items),
+        }
+    )
+    return browser, level, source
+
+
+def _pattern_rows(value: object) -> list[Mapping[str, object]]:
+    if not isinstance(value, list):
+        return []
+    return [row for row in value if isinstance(row, Mapping)]
+
+
+def _human(payload: Mapping[str, object]) -> str:
+    zone = as_mapping(payload.get("zone"), "play-all zone")
+    source = as_mapping(payload.get("source"), "play-all source")
+    filters = as_mapping(payload.get("filters"), "play-all filters")
+    lines = [
+        f"Zone: {zone.get('display_name')}",
+        f"Source: {source.get('title') or source.get('path') or source.get('search') or source.get('hierarchy')}"
+        f" ({source.get('loaded')} loaded, {source.get('count')} listed)",
+    ]
+    matches = _pattern_rows(filters.get("match"))
+    excludes = _pattern_rows(filters.get("exclude"))
+    if matches or excludes:
+        parts = [f"{pattern.get('field') or 'any'} ~ {pattern.get('text')!r}" for pattern in matches]
+        parts.extend(f"not {pattern.get('field') or 'any'} ~ {pattern.get('text')!r}" for pattern in excludes)
+        lines.append("Filters: " + ", ".join(parts))
+    ordering = "shuffled" if payload.get("shuffle") else "source order"
+    limited = f", limit {payload['limit']}" if payload.get("limit") is not None else ""
+    lines.append(
+        f"Matched {payload['matched']}; selected {payload['selected']} ({ordering}{limited}); mode {payload['action']}"
+    )
+    items = payload.get("items")
+    rows = [item for item in items if isinstance(item, Mapping)] if isinstance(items, list) else []
+    for index, item in enumerate(rows, start=1):
+        subtitle = f" — {item['subtitle']}" if item.get("subtitle") else ""
+        if item.get("playable"):
+            lines.append(f"{index:>3}. {item.get('title')}{subtitle} → {item.get('action')}")
+        else:
+            lines.append(f"{index:>3}. {item.get('title')}{subtitle} → skipped ({item.get('reason')})")
+    if payload.get("shuffle"):
+        lines.append("Shuffle is local: the matched items were randomised before queueing.")
+    if payload.get("dry_run"):
+        lines.append("Dry run: no state-changing request was sent.")
+    else:
+        lines.append(f"Done. Zone state is {payload.get('state_after') or 'unknown'}.")
+    return "\n".join(lines)
+
+
+@click.command(name="play-all")
+@click.argument("path", nargs=-1)
+@click.option("--hierarchy", default="browse", help="Browse hierarchy to read when no path is given (default: browse).")
+@click.option("--search", "search_query", default=None, help="Use these search results as the source list.")
+@click.option("--type", "category", type=SEARCH_TYPES, default=None, help="Drill into this search-result group.")
+@click.option("--limit", type=click.IntRange(min=1), default=None, help="Play at most N matches (after shuffling).")
+@click.option("--shuffle", is_flag=True, help="Randomise the matched items before queueing (local order).")
+@click.option(
+    "--action",
+    "add_action",
+    type=click.Choice(["Queue", "Add Next"], case_sensitive=False),
+    default=None,
+    help='Add without replacing: "Queue" appends, "Add Next" inserts after the current track.',
+)
+@filter_options
+@click.pass_obj
+def play_all(
+    state: State,
+    /,
+    path: Sequence[str],
+    hierarchy: str,
+    search_query: str | None,
+    category: str | None,
+    limit: int | None,
+    shuffle: bool,
+    add_action: str | None,
+    **filter_values: Any,
+) -> None:
+    """Play every item in a browse list that matches the filters.
+
+    The path names the list itself, so `play-all TIDAL "Your Favorites" Tracks`
+    filters the tracks level. Without a path, --hierarchy names the list
+    (`play-all --hierarchy albums`). `--search TEXT --type track` uses search
+    results. Paging reads the whole level, never just the first page.
+    """
+    if search_query is not None and path:
+        raise UsageError(
+            "pass either --search or a browse path, not both",
+            hint='roonctl play-all --zone "Studio" --search "test band" --type track',
+        )
+    if category is not None and search_query is None:
+        raise UsageError("--type requires --search", hint="add --search TEXT or drop --type")
+    if search_query is not None and hierarchy != "browse":
+        raise UsageError("--hierarchy does not apply to --search", hint="drop --hierarchy")
+    item_filter = FilterOptions(**filter_values).build()
+    client = state.client()
+    zone, _outputs = state.zone(client)
+    browser, level, source = _load_source(
+        client,
+        zone,
+        path=path,
+        hierarchy=hierarchy,
+        search_query=search_query,
+        category=category,
+    )
+    plan: PlayAllPlan = plan_play_all(
+        browser,
+        level,
+        item_filter,
+        action=add_action,
+        limit=limit,
+        shuffle=shuffle,
+    )
+    state_after = None
+    if not state.dry_run:
+        if search_query is not None:
+            # Planning takes seconds and the Core's search list is shared, so the rows
+            # are re-read through the same guard before anything is selected.
+            plan = refresh_search_plan(browser, plan, query=search_query, category=category)
+        before = zone_now(client, zone.zone_id)
+        execute_play_all(browser, plan, zone_or_output_id=zone.zone_id)
+        state_after = _verify_play_all(client, zone, plan, before).get("state")
+    payload = {
+        "command": "play-all",
+        "dry_run": state.dry_run,
+        "zone": zone.to_dict(),
+        "source": source,
+        "filters": item_filter.to_dict(),
+        **plan.to_dict(),
+        "executed": not state.dry_run,
+    }
+    if state_after is not None:
+        payload["state_after"] = state_after
+    emit(state, payload, _human)
+
+
+app.add_command(play_all)

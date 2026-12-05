@@ -1,0 +1,41 @@
+name: Bug report
+description: Something does not work as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste tokens, config files or library contents. Redact host names and ids.
+        For a security problem, use SECURITY.md instead of this form.
+  - type: input
+    id: version
+    attributes:
+      label: roonctl version
+      description: Output of `roonctl --version`
+    validations:
+      required: true
+  - type: input
+    id: roon
+    attributes:
+      label: Roon version
+      description: Roon Core version, for example 2.75
+  - type: textarea
+    id: command
+    attributes:
+      label: Command
+      description: The exact command, including global options
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual
+      description: What you expected, what happened, and the JSON error or exit code
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: OS, Python version, and how it was installed (uv tool, pipx, source)

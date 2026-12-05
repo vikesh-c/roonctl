@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.venv-*/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Tooling
+.idea/
+.vscode/
+.DS_Store
+
+# Local agent state and secrets
+.env
+*.token
+tokens.json
+config.toml

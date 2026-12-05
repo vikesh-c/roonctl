@@ -1,0 +1,24 @@
+name: Feature request
+description: A command, an API capability, or an agent behaviour to add
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The task, not the implementation
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would the command look like?
+      render: shell
+  - type: checkboxes
+    id: contract
+    attributes:
+      label: Agent contract
+      options:
+        - label: I checked whether Roon's public API exposes this (see the README limits)
+        - label: This can be expressed as one connect-act-exit command
+        - label: This needs `--dry-run` if it changes state

@@ -1,0 +1,86 @@
+{
+  "addresses": [
+    {
+      "IPAddress": "172.19.48.1",
+      "PrefixLength": 20,
+      "InterfaceAlias": "vEthernet (WSL (Hyper-V firewall))",
+      "InterfaceIndex": 50
+    },
+    {
+      "IPAddress": "172.24.144.1",
+      "PrefixLength": 20,
+      "InterfaceAlias": "vEthernet (Default Switch)",
+      "InterfaceIndex": 33
+    },
+    {
+      "IPAddress": "169.254.154.248",
+      "PrefixLength": 16,
+      "InterfaceAlias": "WiFi 5",
+      "InterfaceIndex": 17
+    },
+    {
+      "IPAddress": "198.51.100.5",
+      "PrefixLength": 24,
+      "InterfaceAlias": "Ethernet",
+      "InterfaceIndex": 19
+    },
+    {
+      "IPAddress": "192.0.2.24",
+      "PrefixLength": 24,
+      "InterfaceAlias": "WiFi",
+      "InterfaceIndex": 9
+    },
+    {
+      "IPAddress": "100.100.100.1",
+      "PrefixLength": 32,
+      "InterfaceAlias": "Tailscale",
+      "InterfaceIndex": 7
+    },
+    {
+      "IPAddress": "127.0.0.1",
+      "PrefixLength": 8,
+      "InterfaceAlias": "Loopback Pseudo-Interface 1",
+      "InterfaceIndex": 1
+    }
+  ],
+  "adapters": [
+    {
+      "ifIndex": 19,
+      "Status": "Disconnected"
+    },
+    {
+      "ifIndex": 33,
+      "Status": "Up"
+    },
+    {
+      "ifIndex": 50,
+      "Status": "Up"
+    },
+    {
+      "ifIndex": 9,
+      "Status": "Up"
+    },
+    {
+      "ifIndex": 17,
+      "Status": "Disconnected"
+    },
+    {
+      "ifIndex": 7,
+      "Status": "Up"
+    }
+  ],
+  "routes": [
+    {
+      "InterfaceIndex": 9,
+      "InterfaceAlias": "WiFi",
+      "InterfaceMetric": 25,
+      "RouteMetric": 0
+    },
+    {
+      "InterfaceIndex": 7,
+      "InterfaceAlias": "Tailscale",
+      "InterfaceMetric": 5,
+      "RouteMetric": 5000
+    }
+  ]
+}

@@ -1,0 +1,172 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "roonctl"
+version = "1.0.0"
+description = "Control Roon from the command line or an AI agent: zones, playback, volume, browsing and live events."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "roonctl contributors" }]
+keywords = [
+  "roon",
+  "roon-labs",
+  "roon-api",
+  "roon-extension",
+  "cli",
+  "command-line",
+  "python",
+  "music",
+  "audio",
+  "hifi",
+  "home-audio",
+  "multiroom",
+  "home-automation",
+  "ai-agents",
+  "llm-tools",
+  "agent-skills",
+  "tidal",
+  "qobuz",
+  "uv",
+]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Environment :: Console",
+  "Intended Audience :: End Users/Desktop",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: MacOS",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Home Automation",
+  "Topic :: Multimedia :: Sound/Audio :: Players",
+]
+dependencies = [
+  "click>=8.1,<9",
+  "websocket-client>=1.7,<2",
+]
+
+[project.optional-dependencies]
+dev = [
+  "hypothesis>=6.100",
+  "jsonschema>=4.21",
+  "mypy>=1.10",
+  "pytest>=8",
+  "pytest-cov>=5",
+  "pytest-xdist>=3",
+  "ruff>=0.6",
+  "websockets>=12",
+]
+
+[project.scripts]
+roonctl = "roonctl.cli:run"
+
+[project.urls]
+Homepage = "https://github.com/vikesh-c/roonctl"
+Documentation = "https://github.com/vikesh-c/roonctl#readme"
+Repository = "https://github.com/vikesh-c/roonctl"
+Changelog = "https://github.com/vikesh-c/roonctl/blob/main/CHANGELOG.md"
+Issues = "https://github.com/vikesh-c/roonctl/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/roonctl"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "/src",
+  "/tests",
+  "/docs",
+  "/examples",
+  "/scripts",
+  "/README.md",
+  "/ARCHITECTURE.md",
+  "/CHANGELOG.md",
+  "/CONTRIBUTING.md",
+  "/SECURITY.md",
+  "/CODE_OF_CONDUCT.md",
+  "/LICENSE",
+  "/pyproject.toml",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+  "live: talks to a real Roon Core; never run by the default gate",
+]
+
+[tool.coverage.run]
+source = ["roonctl"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = true
+exclude_lines = [
+  "pragma: no cover",
+  "if TYPE_CHECKING:",
+  "raise NotImplementedError",
+  "^\\s*def .*: \\.\\.\\.$",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+src = ["src", "tests"]
+extend-exclude = ["build", "dist"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "C90", "PL", "RUF", "C4", "PIE", "PERF", "BLE", "S", "ANN", "RET", "ARG", "PT"]
+ignore = [
+  "PLR2004",
+  "PLR0913",
+  "PLR0917",
+  "PLC0415",
+  "RUF001",
+  "RUF002",
+  "RUF003",
+  "B905",
+  "ANN401",
+  "S101",
+  "S105",
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 16
+
+[tool.ruff.lint.pylint]
+max-args = 12
+max-positional-args = 12
+
+[tool.ruff.lint.isort]
+known-first-party = ["roonctl"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/roonctl/cli/**" = ["ARG001", "B008", "BLE001"]
+"src/roonctl/moo.py" = ["BLE001"]
+"src/roonctl/client.py" = ["BLE001"]
+"src/roonctl/tokens.py" = ["S110"]
+"tests/**" = ["E501", "S101", "S110", "BLE001", "PLR2004", "RUF006", "SLF001", "PLR0911", "PLR0912", "PLR0915", "ARG001", "ARG002", "ANN001", "ANN002", "ANN003", "ANN201", "ANN202", "PT018", "S108"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src/roonctl"]
+mypy_path = "src"
+warn_unreachable = true
+show_error_codes = true
+
+[[tool.mypy.overrides]]
+module = ["websocket.*"]
+ignore_missing_imports = true
