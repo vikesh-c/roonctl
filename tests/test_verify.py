@@ -22,6 +22,12 @@ def test_a_leaf_play_must_name_its_track() -> None:
     assert "not playing" in str(play_shows(zone, title="Test Album", leaf=True))
 
 
+def test_a_leaf_play_does_not_accept_a_longer_title() -> None:
+    """A different track whose title starts with the planned one is not the plan."""
+    missing = play_shows(_zone("playing", "Rainy Day"), title="Rain", leaf=True)
+    assert missing is not None and "not playing" in missing
+
+
 def test_a_container_play_only_has_to_start() -> None:
     """An album names whichever track the Core chose, so any playback proves it."""
     assert play_shows(_zone("playing", "Test Title"), title="Test Album", leaf=False) is None
@@ -44,6 +50,12 @@ def test_queue_titles_are_only_asserted_on_a_complete_window() -> None:
     assert queue_holds(["test title"], ["Other Track"]) == "Other Track"
     assert queue_holds(None, ["Other Track"]) is None
     assert queue_holds(["x"] * 200, ["Other Track"]) is None
+
+
+def test_queue_holds_matches_the_whole_title() -> None:
+    """A queued row whose title merely contains the plan is not the planned title."""
+    assert queue_holds(["introduction"], ["Intro"]) == "Intro"
+    assert queue_holds(["intro (remastered)"], ["Intro"]) == "Intro"
 
 
 def test_queue_reader_is_lazy_and_closes_nothing_it_never_opened() -> None:
