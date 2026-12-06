@@ -190,8 +190,9 @@ class _Stream:
     def finish(self) -> int:
         """Emit the end event, then fail loudly if an error stopped the stream."""
         self.emit({"event": "end", "events": self.count, "reason": self.reason, "ts": timestamp()})
-        if self.failure is not None:
-            raise self.failure
+        failure = self.failure
+        if failure is not None:
+            raise failure
         return 3 if self.reason == "connection_lost" else 0
 
 

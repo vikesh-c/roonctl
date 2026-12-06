@@ -75,21 +75,19 @@ def test_watch_fails_when_a_subscriber_handler_raises(core: FakeRoonCore, tmp_pa
         raise RuntimeError("handler bug")
 
     monkeypatch.setattr(watch_module.WatchSession, "_zone_handler", explode)
-    client = _client(core, tmp_path)
     events: list[dict] = []
 
-    def emit_until_closed() -> None:
-        deadline = time.monotonic() + 3
-        while not client.conn.closed and time.monotonic() < deadline:
-            core.emit_zone_change()
-            time.sleep(0.01)
+    with _client(core, tmp_path) as client:
 
-    try:
+        def emit_until_closed() -> None:
+            deadline = time.monotonic() + 3
+            while not client.conn.closed and time.monotonic() < deadline:
+                core.emit_zone_change()
+                time.sleep(0.01)
+
         threading.Thread(target=emit_until_closed, daemon=True).start()
         with pytest.raises(ProtocolError) as raised:
             watch(client, WatchOptions(zone_query="Zone One", duration=5, heartbeat=0.05), events.append)
-    finally:
-        client.close()
     assert raised.value.code == "protocol_error"
     assert "subscription handler failed" in raised.value.message
     ends = [event for event in events if event["event"] == "end"]
