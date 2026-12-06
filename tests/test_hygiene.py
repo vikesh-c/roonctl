@@ -11,6 +11,7 @@ from __future__ import annotations
 import ast
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 from pathlib import Path
@@ -57,9 +58,10 @@ def test_the_atomic_writer_still_asks_for_durability() -> None:
     calls: list[int] = []
     target = Path(tempfile.mkdtemp()) / "probe.toml"
     with mock.patch.object(os, "fsync", calls.append):
-        atomic_write(target, b"value = 1\n", mode=0o600)
+        atomic_write(target, b"value = 1\n")
     assert len(calls) == 1, f"os.fsync called {len(calls)} times"
     assert target.read_bytes() == b"value = 1\n"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
 
 
 def test_no_test_sleeps_for_a_fixed_interval() -> None:

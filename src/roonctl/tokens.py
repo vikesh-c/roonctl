@@ -66,7 +66,7 @@ class TokenStore:
         tokens = self._read()
         tokens[core_id] = token
         payload = json.dumps({"version": 1, "tokens": tokens}, indent=2, sort_keys=True) + "\n"
-        atomic_write(self.path, payload.encode("utf-8"), mode=0o600)
+        atomic_write(self.path, payload.encode("utf-8"))
 
     def remove(self, core_id: str) -> bool:
         tokens = self._read()
@@ -74,7 +74,7 @@ class TokenStore:
             return False
         del tokens[core_id]
         payload = json.dumps({"version": 1, "tokens": tokens}, indent=2, sort_keys=True) + "\n"
-        atomic_write(self.path, payload.encode("utf-8"), mode=0o600)
+        atomic_write(self.path, payload.encode("utf-8"))
         return True
 
     def audit(self) -> TokenAudit:

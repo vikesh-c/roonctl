@@ -28,6 +28,7 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- Image output is written owner-only (0600), like the config and token files.
 - `art` and `image` accept `--image-format`, matching the JSON field and the Roon API;
   `--format` remains as an alias.
 - The project version is declared once, in `src/roonctl/__init__.py`. The installed

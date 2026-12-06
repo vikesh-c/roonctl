@@ -293,7 +293,7 @@ def save(settings: Settings, path: Path | None = None) -> Path:
     """Atomically write the config with owner-only directory permissions."""
     target = path or settings.path
     text = dumps(settings)
-    atomic_write(target, text.encode("utf-8"), mode=0o600)
+    atomic_write(target, text.encode("utf-8"))
     return target
 
 

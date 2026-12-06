@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import stat
 import sys
 from pathlib import Path
 
@@ -48,9 +47,8 @@ def _write(state: State, data: bytes, image_key: str, out: Path, content_type: s
         return
     if not out.parent.exists():
         raise NotFoundError("directory_not_found", f"directory {out.parent} does not exist", hint="create it first")
-    mode = stat.S_IMODE(out.stat().st_mode) if out.exists() else 0o644
     try:
-        atomic_write(out, data, mode=mode)
+        atomic_write(out, data)
     except OSError as exc:
         raise RoonctlError(
             "image_unwritable",
