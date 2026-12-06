@@ -7,7 +7,7 @@ from typing import Any
 
 import click
 
-from ..browsing import Browser, Level
+from ..browsing import Browser, Level, raise_for_browse_error
 from ..browsing import library as browse_library
 from ..browsing import search as search_items
 from ..client import RoonClient
@@ -156,7 +156,17 @@ def _browse_payload(
 @click.option("--limit", type=click.IntRange(1, 2000), default=50, show_default=True, help="Items to show.")
 @click.option("--all", "show_all", is_flag=True, help="Show up to --max-items.")
 @click.option("--offset", type=click.IntRange(min=0), default=0, show_default=True)
-@click.option("--item-key", default=None, help="Browse this item_key directly (may execute an action).")
+@click.option(
+    "--item-key",
+    default=None,
+    help="Browse this item_key directly; needs --item-hint and refuses actions.",
+)
+@click.option(
+    "--item-hint",
+    type=click.Choice(["list", "action_list", "action"]),
+    default=None,
+    help="Hint for --item-key, from the item's browse output. 'action' is refused.",
+)
 @click.option("--input", "input_text", default=None, help="Send input to an input_prompt item (e.g. a search box).")
 @filter_options
 @click.option("--max-items", type=click.IntRange(1, 5000), default=2000, show_default=True)
@@ -170,15 +180,37 @@ def browse(
     show_all: bool,
     offset: int,
     item_key: str | None,
+    item_hint: str | None,
     input_text: str | None,
     max_items: int,
     **filter_values: Any,
 ) -> None:
     """Read any browse hierarchy, optionally descending a path of item titles."""
-    client = state.client()
-    selected = state.optional_zone(client)
-    zone_id = selected.zone_id if selected else None
-    browser = Browser(client.browse, hierarchy, zone_or_output_id=zone_id, max_items=max_items)
+    if item_key and path:
+        raise UsageError(
+            "pass a browse path or --item-key, not both",
+            hint="an item_key already names the item",
+            code="ambiguous_target",
+        )
+    if item_key is not None:
+        if item_hint is None:
+            raise UsageError(
+                "--item-key needs --item-hint",
+                hint="pass the hint browse showed for the item: list or action_list",
+                code="item_hint_required",
+            )
+        if item_hint == "action":
+            raise UsageError(
+                "this item is an action; selecting it would execute it",
+                hint="use `roonctl play` or `roonctl action` to run an action",
+                code="action_item",
+            )
+    elif item_hint is not None:
+        raise UsageError(
+            "--item-hint only applies with --item-key",
+            hint="pass the item's key too, or drop --item-hint",
+            code="item_hint_without_key",
+        )
     item_filter = FilterOptions(**filter_values).build()
     wanted = None if show_all else limit
     # A local filter must scan the whole level, or it silently misses any item past
@@ -186,17 +218,38 @@ def browse(
     scan = item_filter.active
     load_offset = 0 if scan else offset
     load_limit = None if scan else wanted
-    if item_key and path:
-        raise UsageError(
-            "pass a browse path or --item-key, not both",
-            hint="an item_key already names the item",
-            code="ambiguous_target",
-        )
+    if item_key is not None and state.dry_run:
+        # Selecting an item is never replayed under --dry-run, even when the caller
+        # declared a hint that should only navigate.
+        payload: dict[str, object] = {
+            "hierarchy": hierarchy,
+            "path": list(path),
+            "title": None,
+            "count": None,
+            "level": None,
+            "offset": offset,
+            "input": input_text,
+            "filters": item_filter.to_dict(),
+            "match": None,
+            "query": None,
+            "action": "select",
+            "item_key": item_key,
+            "item_hint": item_hint,
+            "executed": False,
+            "dry_run": True,
+            "items": [],
+        }
+        emit(state, payload, lambda _data: f"would select {item_key} ({item_hint}); nothing was sent")
+        return
+    client = state.client()
+    selected = state.optional_zone(client)
+    zone_id = selected.zone_id if selected else None
+    browser = Browser(client.browse, hierarchy, zone_or_output_id=zone_id, max_items=max_items)
     if item_key:
         result = client.browse.browse(
             hierarchy=hierarchy, item_key=item_key, input_text=input_text, zone_or_output_id=zone_id
         )
-        Browser._raise_for_error(result)
+        raise_for_browse_error(result)
         if result.get("action") == "message":
             _browse_message(state, hierarchy, path, input_text, result)
             return

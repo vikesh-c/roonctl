@@ -146,12 +146,59 @@ def test_browse_refuses_to_select_an_action(paired: dict[str, str]) -> None:
     assert payload["error"]["code"] == "action_item"
 
 
-def test_browse_item_key_message_is_reported(paired: dict[str, str], core: FakeRoonCore) -> None:
-    code, data, err = json_out(["browse", "--item-key", "radio-jazz-fm"], paired)
+def test_browse_item_key_requires_a_hint(paired: dict[str, str], core: FakeRoonCore) -> None:
+    """The hint is what tells the command the item is safe to select."""
+    code, _out, err = run_cli(["browse", "--item-key", "radio-jazz-fm"], paired)
+    assert code == 2
+    assert json.loads(err)["error"]["code"] == "item_hint_required"
+    assert core.executed == []
+
+
+def test_browse_item_hint_requires_an_item_key(paired: dict[str, str], core: FakeRoonCore) -> None:
+    code, _out, err = run_cli(["browse", "--item-hint", "list"], paired)
+    assert code == 2
+    assert json.loads(err)["error"]["code"] == "item_hint_without_key"
+    assert core.executed == []
+
+
+def test_browse_item_key_refuses_an_action(paired: dict[str, str], core: FakeRoonCore) -> None:
+    code, _out, err = run_cli(["browse", "--item-key", "radio-jazz-fm", "--item-hint", "action"], paired)
+    assert code == 2
+    payload = json.loads(err)
+    assert payload["error"]["code"] == "action_item"
+    assert "play" in payload["error"]["hint"]
+    assert core.executed == []
+
+
+def test_browse_item_key_with_a_list_hint_descends(paired: dict[str, str]) -> None:
+    code, data, err = json_out(["browse", "--item-key", "library", "--item-hint", "list"], paired)
     assert code == 0, err
-    assert data["action"] == "message"
-    assert data["message"] == "Jazz FM selected"
-    assert core.executed == ["Jazz FM"]
+    assert [item["title"] for item in data["items"]][:1] == ["Albums"]
+
+
+def test_browse_dry_run_item_key_sends_no_selection(paired: dict[str, str], core: FakeRoonCore) -> None:
+    code, data, err = json_out(
+        [
+            "--dry-run",
+            "browse",
+            "--hierarchy",
+            "settings",
+            "--item-key",
+            "settings-search",
+            "--item-hint",
+            "list",
+            "--input",
+            "test",
+        ],
+        paired,
+    )
+    assert code == 0, err
+    assert data["dry_run"] is True
+    assert data["executed"] is False
+    assert data["item_key"] == "settings-search"
+    assert data["items"] == []
+    assert core.executed == []
+    assert [name for name, _body in core.calls if name in {"browse_input", "select_action"}] == []
 
 
 def test_human_output_is_a_table(paired: dict[str, str]) -> None:

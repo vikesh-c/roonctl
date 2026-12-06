@@ -335,9 +335,11 @@ content may improve in a minor release; its command contract follows the rules a
   Windows.
 - No control path retries. A retried "next track" is a double skip; a retried "play" can
   restart playback. If a reply is lost, the command fails and you decide.
-- `--dry-run` never opens a browse action that could start playback. For a leaf action
-  passed with `--item-key`, pass `--item-hint action` so the dry run knows not to select
-  it.
+- `browse` never runs an item's action. `browse --item-key` requires `--item-hint`
+  from the item's own output: `list` and `action_list` are accepted, and
+  `--item-hint action` is refused with a pointer to `play` and `action`. Under
+  `--dry-run`, `--item-key` prints the selection it would make and sends no browse
+  request.
 - `play` with Play Now (and Play Album / Play Artist) **replaces the zone's current
   queue**, and `transfer` replaces the destination queue. Roon's API has no queue
   restore, so use `action --action Queue` or `Add Next` when you mean to add rather than
