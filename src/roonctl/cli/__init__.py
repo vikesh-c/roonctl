@@ -12,7 +12,7 @@ import contextlib
 import os
 import sys
 import traceback
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -218,10 +218,6 @@ def emit(state: State, data: object, human: Callable[..., str] | str | None = No
         click.echo(json_text(data, indent=2))
 
 
-def emit_line(payload: Mapping[str, object]) -> None:
-    click.echo(json_text(dict(payload)), nl=True)
-
-
 def error_payload(error: RoonctlError) -> dict[str, object]:
     return {"error": error.to_dict()}
 
@@ -384,11 +380,6 @@ def action_payload(command: str, state: State, zone: ResolvedZone, **target: obj
     return {"command": command, "dry_run": state.dry_run, "zone": zone.to_dict(), "target": target}
 
 
-def require_dry_run(state: State, payload: Mapping[str, object]) -> None:
-    if state.dry_run:
-        emit(state, dict(payload))
-
-
 # Import commands last: each module registers itself on ``app``.
 from . import admin as _admin  # noqa: E402,F401
 from . import control as _control  # noqa: E402,F401
@@ -404,8 +395,6 @@ __all__ = [
     "app",
     "emit",
     "emit_error",
-    "emit_line",
-    "require_dry_run",
     "run",
     "zone_view",
     "zones_view",

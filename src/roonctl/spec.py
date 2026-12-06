@@ -21,12 +21,6 @@ class CommandSpec:
     examples: tuple[str, ...] = field(default_factory=tuple)
 
 
-READ = CommandSpec(
-    summary="Read Core state.",
-    output="object",
-    examples=("roonctl zones", "roonctl zones --json"),
-)
-
 COMMANDS: dict[str, CommandSpec] = {
     # discovery and setup
     "discover": CommandSpec(

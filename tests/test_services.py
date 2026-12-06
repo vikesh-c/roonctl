@@ -6,6 +6,7 @@ import pytest
 
 from roonctl.client import RoonClient
 from roonctl.errors import ProtocolError, RefusedError, UnsupportedError
+from roonctl.models import parse_queue_items
 from roonctl.moo import MooMessage
 from roonctl.services import (
     ImageService,
@@ -13,7 +14,6 @@ from roonctl.services import (
     browse_error,
     call,
     list_of,
-    queue_items,
 )
 from roonctl.tokens import TokenStore
 
@@ -100,7 +100,7 @@ def test_queue_subscription_delivers_initial_items(client: RoonClient) -> None:
     subscription = client.transport.subscribe_queue("zone-living", 10, received.append)
     try:
         assert subscription.initial.name == "Subscribed"
-        assert len(queue_items(subscription.initial.body)) == 2
+        assert len(parse_queue_items(subscription.initial.body)) == 2
     finally:
         subscription.close()
 
@@ -129,7 +129,7 @@ def test_browse_walk_and_load(client: RoonClient) -> None:
     assert offset == 0
     assert items[0]["title"] == "Albums"
     assert listing["count"] == 9
-    page = client.browse.load_page(hierarchy="browse", offset=1, count=1)
+    page = client.browse.load(hierarchy="browse", offset=1, count=1)
     assert len(page[0]) == 1
 
 
@@ -189,9 +189,9 @@ def test_call_translates_a_refusal() -> None:
 
 def test_queue_items_rejects_a_bad_body() -> None:
     with pytest.raises(ProtocolError):
-        queue_items({"no_items": []})
+        parse_queue_items({"no_items": []})
 
-    assert queue_items({"items": []}) == []
+    assert parse_queue_items({"items": []}) == []
 
 
 def test_browse_service_has_no_retry(client: RoonClient, core: FakeRoonCore) -> None:

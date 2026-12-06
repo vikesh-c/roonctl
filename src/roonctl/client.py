@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from . import __version__
-from .errors import AuthError, ConnectError, ProtocolError, RoonTimeout
+from .errors import AuthError, ConnectError, RoonTimeout
 from .models import CoreInfo, CoreStatus, ExtensionBody, Output, Zone, as_mapping, parse_core_info, require_str
 from .moo import MooConnection, MooMessage
 from .services import REGISTRY, BrowseService, ImageService, TransportService
@@ -248,18 +248,3 @@ class RoonClient:
 
     def outputs(self) -> list[Output]:
         return self.transport.get_outputs()
-
-
-def require_service(conn: MooConnection, service: str, *, timeout: float) -> None:
-    """Fail clearly if a Core does not offer a service we depend on."""
-    info = read_info(conn, timeout=timeout)
-    provided = info.get("provides_services")
-    if not isinstance(provided, list):
-        return
-    available = {
-        entry.get("name") for entry in provided if isinstance(entry, Mapping) and isinstance(entry.get("name"), str)
-    }
-    if service not in available:
-        raise ProtocolError(
-            f"the Core does not provide {service}", details={"available": sorted(str(x) for x in available)}
-        )

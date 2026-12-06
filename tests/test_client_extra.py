@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from roonctl.client import EXTENSION_ID, RoonClient, core_url, extension_body, probe_core, require_service
+from roonctl.client import EXTENSION_ID, RoonClient, core_url, extension_body, probe_core
 from roonctl.errors import AuthError, ConnectError, ProtocolError, RoonTimeout
 from roonctl.moo import MooConnection, MooMessage, encode_complete
 from roonctl.services import REGISTRY
@@ -72,13 +72,6 @@ def test_client_context_manager_and_session_view(tmp_path, core: FakeRoonCore) -
         assert session["url"] == core_url(core.host, core.port)
         assert len(client.zones()) == 2
         assert len(client.outputs()) == 2
-
-
-def test_require_service_accepts_and_rejects(core: FakeRoonCore, tmp_path) -> None:
-    with RoonClient.connect(core.host, core.port, tokens=_store(tmp_path), timeout=2) as client:
-        require_service(client.conn, "com.roonlabs.transport:2", timeout=2)
-        with pytest.raises(ProtocolError, match="does not provide"):
-            require_service(client.conn, "com.roonlabs.volumecontrol:1", timeout=2)
 
 
 def test_probe_core_reports_a_closed_port_as_connect_error() -> None:
