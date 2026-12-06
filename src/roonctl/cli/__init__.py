@@ -280,9 +280,13 @@ def app(
     \b
     Quick start:
       roonctl discover
+      roonctl pair
+      roonctl zones
+
+    \b
+    If discovery finds no Core, or finds several, pass the Core's host and name it:
       roonctl config core add main --host 192.0.2.10
       roonctl pair --core main
-      roonctl zones
 
     \b
     Output:

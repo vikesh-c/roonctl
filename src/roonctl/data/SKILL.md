@@ -1,7 +1,7 @@
 ---
 name: roonctl
 description: Use when controlling Roon (zones, playback, volume, browsing, queue, live events) from the command line or an agent.
-version: 1.0.1
+version: 1.0.2
 ---
 
 # roonctl
@@ -11,7 +11,7 @@ add `--json` to force it. Failures print `{"error": {...}}` on stderr and exit n
 The CLI opens a connection, acts, verifies what it can, and exits, so it is safe to call
 per step.
 
-<!-- roonctl-skill-version: 1.0.1 -->
+<!-- roonctl-skill-version: 1.0.2 -->
 
 ## Setup, once per machine
 

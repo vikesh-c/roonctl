@@ -91,7 +91,7 @@ pipx install roonctl
 From the repository (pin a release tag; `main` tracks unreleased code):
 
 ```console
-uv tool install "git+https://github.com/vikesh-c/roonctl.git@v1.0.0"
+uv tool install "git+https://github.com/vikesh-c/roonctl.git@v1.0.2"
 ```
 
 Or run the installer, which uses `uv tool` and can also install the bundled agent
@@ -99,11 +99,11 @@ skill. `install.sh` is POSIX shell and supports **macOS and Linux only**; on Win
 use `uv tool install` or `pipx install` above:
 
 ```console
-curl -fsSL https://raw.githubusercontent.com/vikesh-c/roonctl/v1.0.0/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/vikesh-c/roonctl/main/install.sh | sh
 ```
 
-The installer accepts `--no-skill` and `--ref REF` (a tag or branch); it installs the tag
-`v1.0.0` by default.
+By default the installer installs the latest release from PyPI. `--no-skill` skips the
+bundled skill, and `--ref REF` installs a specific git tag or branch instead.
 
 Check the install:
 
@@ -153,6 +153,37 @@ roonctl commands --json
 
    `--search` drills from the best hit (or from `--type album|artist|track|playlist`)
    into the item's action list, then runs the action in the same Core connection.
+
+## Troubleshooting the first connection
+
+- **No Core found.** Discovery uses UDP 9003 and the client connects on TCP 9330.
+  Check that this machine and the Core are on the same network (same VLAN, no
+  guest-Wi-Fi or client isolation), that the local firewall allows both ports, and
+  that Docker, WSL or a virtual machine is not putting the LAN behind NAT. If the Core
+  is reachable but discovery misses it, name it by address and pair with it:
+
+  ```console
+  roonctl config core add main --host 192.0.2.10
+  roonctl pair --core main
+  ```
+
+  You can also pass `--host 192.0.2.10` to a command instead of saving a named Core.
+
+- **roonctl is not listed in Roon's Settings → Extensions.** The entry appears while
+  `roonctl pair` is waiting for approval. Run `roonctl pair` again and watch the screen
+  while it waits.
+
+- **The pairing window closed.** `pair` waits two minutes for the Enable tap. Run
+  `roonctl pair` again, or give it longer with `roonctl pair --wait 300` (the maximum is
+  600 seconds).
+
+- **`auth_required` or "not paired".** The Core is reachable but this machine has no
+  token for it: run `roonctl pair` and tap Enable. `roonctl status` reports whether the
+  current Core is authorized.
+
+- **Remove or re-pair.** In Roon, open **Settings → Extensions → roonctl → Remove** to
+  remove the authorization. If the entry does not come back, reopen the Roon app, then
+  run `roonctl pair` and tap Enable again. The token file is updated in place.
 
 ## Commands
 
