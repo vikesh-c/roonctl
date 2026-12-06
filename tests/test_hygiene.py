@@ -61,7 +61,8 @@ def test_the_atomic_writer_still_asks_for_durability() -> None:
         atomic_write(target, b"value = 1\n")
     assert len(calls) == 1, f"os.fsync called {len(calls)} times"
     assert target.read_bytes() == b"value = 1\n"
-    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows does not report POSIX permission bits
+        assert stat.S_IMODE(target.stat().st_mode) == 0o600
 
 
 def test_no_test_sleeps_for_a_fixed_interval() -> None:
