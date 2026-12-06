@@ -215,11 +215,3 @@ def discover(
             key = announcement.unique_id or f"{announcement.host}:{announcement.port}"
             found.setdefault(key, announcement)
     return sorted(found.values(), key=lambda core: (core.display_name.casefold(), core.host))
-
-
-def merge(announcements: Iterable[CoreAnnouncement]) -> list[CoreAnnouncement]:
-    """Deduplicate announcements, keeping the first for each unique id."""
-    seen: dict[str, CoreAnnouncement] = {}
-    for item in announcements:
-        seen.setdefault(item.unique_id or f"{item.host}:{item.port}", item)
-    return sorted(seen.values(), key=lambda core: (core.display_name.casefold(), core.host))

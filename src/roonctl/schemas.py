@@ -314,6 +314,14 @@ SCHEMAS: dict[str, dict[str, object]] = {
             "offset": {"type": "integer"},
             "match": {"type": ["string", "null"]},
             "query": {"type": ["string", "null"]},
+            "input": {"type": ["string", "null"]},
+            "action": {"type": ["string", "null"]},
+            "item_key": {"type": ["string", "null"]},
+            "item_hint": {"type": ["string", "null"]},
+            "executed": {"type": ["boolean", "null"]},
+            "dry_run": {"type": ["boolean", "null"]},
+            "message": {"type": ["string", "null"]},
+            "is_error": {"type": ["boolean", "null"]},
             "items": {"type": "array", "items": ITEM},
         },
         "additionalProperties": True,
@@ -509,10 +517,3 @@ SCHEMAS: dict[str, dict[str, object]] = {
         "additionalProperties": True,
     },
 }
-
-
-def schema_for(name: str) -> dict[str, object]:
-    try:
-        return SCHEMAS[name]
-    except KeyError as exc:
-        raise KeyError(f"no schema named {name!r}; known: {', '.join(sorted(SCHEMAS))}") from exc

@@ -11,14 +11,20 @@ the Core.
 
 - Tokens are stored in `$XDG_CONFIG_HOME/roonctl/tokens.json`, keyed by Core id, written
   atomically with mode 0600.
-- The token is never printed by any command, never included in JSON output, error
-  details, hints or verbose logs, and never sent anywhere except the Core that issued it.
+- The token is never printed by any command and never included in JSON output, error
+  details, hints or verbose logs.
+- roonctl sends a token only to the endpoint it has discovered or that you configured,
+  and only once that endpoint reports the Core id the token belongs to. Roon's Extension
+  API runs over a plaintext WebSocket (`ws://`) on the local network and has no
+  certificate to pin, so any host that can answer discovery can claim a Core id. Run
+  roonctl on a network you trust, reach the Core through a VPN, or pass `--host` to name
+  the address directly.
 - `roonctl status` reports only whether the token file exists and whether its mode is
   secure; it repairs a loose mode and says so.
 - Config and tokens are separate files, so sharing a config does not share a credential.
 
-If you believe a token leaked, revoke it in Roon (**Settings → Extensions → roonctl →
-Remove**) and pair again. Deleting `tokens.json` also removes local copies.
+If you believe a token has been exposed, revoke it in Roon (**Settings → Extensions →
+roonctl → Remove**) and pair again. Deleting `tokens.json` also removes local copies.
 
 ## Reporting a vulnerability
 

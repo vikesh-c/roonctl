@@ -18,7 +18,6 @@ from roonctl.sood import (
     default_targets,
     discover,
     encode_query,
-    merge,
     send_queries,
 )
 
@@ -134,14 +133,6 @@ def test_discover_ignores_a_windows_icmp_port_unreachable(monkeypatch) -> None:
     monkeypatch.setattr(socket, "socket", ResetThenReplySocket)
     found = discover(timeout=0.3, targets=[("127.0.0.1", SOOD_PORT)], query_id="test")
     assert [core.display_name for core in found] == ["Reset Core"]
-
-
-def test_merge_deduplicates_by_core_id() -> None:
-    one = CoreAnnouncement(host="a", port=9330, display_name="One", core_id="c1", unique_id="u1")
-    two = CoreAnnouncement(host="a", port=9330, display_name="One again", core_id="c1", unique_id="u1")
-    three = CoreAnnouncement(host="b", port=9330, display_name="Two", core_id="c2", unique_id="u2")
-    merged = merge([one, two, three])
-    assert [core.core_id for core in merged] == ["c1", "c2"]
 
 
 def test_decode_packet_handles_utf8_and_missing_port() -> None:

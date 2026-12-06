@@ -60,6 +60,13 @@ def describe_item(item: BrowseItem) -> dict[str, object]:
     }
 
 
+def raise_for_browse_error(result: Mapping[str, object]) -> None:
+    """Turn a browse reply that carries an error message into a ``RefusedError``."""
+    message = browse_error(result)
+    if message is not None:
+        raise RefusedError(message, code="browse_refused", details={"action": result.get("action")})
+
+
 @dataclass
 class Level:
     items: list[BrowseItem] = field(default_factory=list)
@@ -95,7 +102,7 @@ class Browser:
             zone_or_output_id=self.zone_or_output_id,
             pop_all=True,
         )
-        self._raise_for_error(result)
+        raise_for_browse_error(result)
         self.depth = 0
 
     def _load_pages(self, offset: int, target: int) -> Level:
@@ -161,7 +168,7 @@ class Browser:
             input_text=input_text,
             zone_or_output_id=self.zone_or_output_id,
         )
-        self._raise_for_error(result)
+        raise_for_browse_error(result)
         action = result.get("action")
         if action in {"message", "none"}:
             return Level(items=[], listing=list_of(result), offset=0)
@@ -179,7 +186,7 @@ class Browser:
             zone_or_output_id=self.zone_or_output_id,
             pop_levels=levels,
         )
-        self._raise_for_error(result)
+        raise_for_browse_error(result)
         self.depth = max(0, self.depth - levels)
 
     def walk(
@@ -217,12 +224,6 @@ class Browser:
                 input_text=input_text if final else None,
             )
         return level
-
-    @staticmethod
-    def _raise_for_error(result: Mapping[str, object]) -> None:
-        message = browse_error(result)
-        if message is not None:
-            raise RefusedError(message, code="browse_refused", details={"action": result.get("action")})
 
 
 def library(
@@ -320,6 +321,13 @@ def _action_candidates(items: Sequence[BrowseItem]) -> list[BrowseItem]:
     return [item for item in items if item.get("hint") in {"action", "action_list"}]
 
 
+# Ordered: the first title present at a level is the one ``play`` chooses.
+PLAY_ACTION_PRIORITY = ("Play Now", "Play Album", "Play Artist", "Play Track", "Play Playlist")
+# Folded titles that start content. ``play`` alone appears on some playlist rows;
+# radio is deliberately absent because ``play-radio`` asks for it by name.
+PLAY_ACTION_TITLES = {title.casefold() for title in PLAY_ACTION_PRIORITY} | {"play"}
+
+
 def choose_action(items: Sequence[BrowseItem], requested: str | None) -> BrowseItem:
     candidates = _action_candidates(items)
     if requested:
@@ -332,18 +340,16 @@ def choose_action(items: Sequence[BrowseItem], requested: str | None) -> BrowseI
             hint="pass the exact action title shown by `roonctl browse`",
         )
         return chosen
-    exact = [item for item in candidates if _title(item).casefold() == "play now"]
-    if len(exact) == 1:
-        return exact[0]
-    for item in candidates:
-        if _title(item).casefold().startswith("play") and item.get("hint") == "action":
-            return item
-    if candidates:
-        return candidates[0]
+    for wanted in PLAY_ACTION_PRIORITY:
+        for item in candidates:
+            if _title(item).casefold() == wanted.casefold():
+                return item
+    available = [_title(item) for item in candidates]
     raise UnsupportedError(
-        "this item exposes no play action",
+        "this item offers no play action",
         code="not_playable",
-        hint="browse into the item to see what actions it offers",
+        hint="browse into the item to see what actions it offers, or use `roonctl action` with the exact title",
+        details={"available_actions": available},
     )
 
 
@@ -373,7 +379,7 @@ def play_item(
                 item_key=item_key,
                 zone_or_output_id=zone_or_output_id,
             )
-            Browser._raise_for_error(result)
+            raise_for_browse_error(result)
             title = str(result.get("message") or item_key)
         return PlayOutcome(
             item_title=title,
@@ -395,7 +401,7 @@ def play_item(
         item_key=item_key,
         zone_or_output_id=zone_or_output_id,
     )
-    Browser._raise_for_error(result)
+    raise_for_browse_error(result)
     level = browser.load_all(limit=limit or DEFAULT_PAGE_SIZE)
     title = level.listing.get("title") or ""
 
@@ -431,7 +437,7 @@ def play_item(
         item_key=chosen.get("item_key"),
         zone_or_output_id=zone_or_output_id,
     )
-    Browser._raise_for_error(selected)
+    raise_for_browse_error(selected)
     return PlayOutcome(
         item_title=title,
         item_key=item_key,
@@ -500,7 +506,7 @@ def run_action(
     """Run a named action on an item (queue, add next, start radio, ...)."""
     browser = Browser(service, hierarchy, zone_or_output_id=zone_or_output_id)
     result = service.browse(hierarchy=hierarchy, item_key=item_key, zone_or_output_id=zone_or_output_id)
-    Browser._raise_for_error(result)
+    raise_for_browse_error(result)
     level = browser.load_all(limit=DEFAULT_PAGE_SIZE)
     title = level.listing.get("title") or ""
     action_hint = "run `roonctl browse` on the item to see its available actions"
@@ -517,7 +523,7 @@ def run_action(
             item_key=chosen.get("item_key"),
             zone_or_output_id=zone_or_output_id,
         )
-        Browser._raise_for_error(selected)
+        raise_for_browse_error(selected)
     return PlayOutcome(
         item_title=title,
         item_key=item_key,
@@ -789,7 +795,6 @@ def _make_plan(
     )
 
 
-PLAY_ACTION_TITLES = {"play now", "play album", "play artist", "play playlist", "play"}
 SEARCH_MAX_ACTION_LISTS = 3
 
 
@@ -1009,7 +1014,7 @@ def execute_search_plan(
             item_key=action.get("item_key"),
             zone_or_output_id=zone_or_output_id,
         )
-        Browser._raise_for_error(result)
+        raise_for_browse_error(result)
     return PlayOutcome(
         item_title=plan.item_title,
         item_key=action.get("item_key"),

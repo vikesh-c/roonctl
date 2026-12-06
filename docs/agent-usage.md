@@ -45,9 +45,10 @@ $ roonctl --dry-run play --zone "Zone One" Library Albums "Album Title"
 {"dry_run": true, "action": "Play Now", "item": "Album Title", ...}
 ```
 
-For a leaf action identified by `--item-key`, pass `--item-hint action` to the dry run.
-Without it, the CLI cannot know whether selecting the item starts playback, so it
-refuses to plan a safe dry run for a bare key.
+For an item identified by `--item-key`, `browse` requires the item's own `--item-hint`
+and never selects an action: `list` and `action_list` navigate, and `--item-hint action`
+is refused. To run an action on a leaf, use `play`, `play-radio` or `action`, each of
+which accepts `--item-key` and reports what it would do under `--dry-run`.
 
 Pattern:
 

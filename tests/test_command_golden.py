@@ -1,4 +1,4 @@
-"""Every command's JSON must be byte-identical to the 0.5.0 golden capture.
+"""Every command's JSON must be byte-identical to the committed golden capture.
 
 The typed boundary refactor changed the internals, not the contract. This test replays
 every command against the fake Core and compares the exact stdout with

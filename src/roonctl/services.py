@@ -15,14 +15,12 @@ from .models import (
     BrowseList,
     BrowseResponse,
     Output,
-    QueueItem,
     Zone,
     parse_browse_response,
     parse_item,
     parse_items,
     parse_list,
     parse_outputs,
-    parse_queue_items,
     parse_zones,
     require_str,
 )
@@ -195,11 +193,6 @@ class BrowseService:
         raw = call(self._conn, f"{BROWSE}/load", body, timeout=self._timeout)
         return parse_items(raw)
 
-    def load_page(
-        self, *, hierarchy: str, offset: int = 0, count: int = 100
-    ) -> tuple[list[BrowseItem], BrowseList, int]:
-        return self.load(hierarchy=hierarchy, offset=offset, count=count)
-
 
 def browse_error(result: Mapping[str, object]) -> str | None:
     """The message when a browse action failed, else ``None``."""
@@ -256,10 +249,6 @@ class ImageService:
         raise ProtocolError("image service returned JSON where image bytes were expected")
 
 
-def queue_items(body: object) -> list[QueueItem]:
-    return parse_queue_items(body)
-
-
 __all__ = [
     "BROWSE",
     "IMAGE",
@@ -273,6 +262,5 @@ __all__ = [
     "browse_error",
     "call",
     "list_of",
-    "queue_items",
     "require_str",
 ]

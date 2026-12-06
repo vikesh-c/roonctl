@@ -11,12 +11,13 @@ from __future__ import annotations
 import ast
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 from pathlib import Path
 from unittest import mock
 
-from roonctl.config import _atomic_write
+from roonctl.files import atomic_write
 
 ROOT = Path(__file__).resolve().parents[1]
 SKIP_DIRS = {".git", ".venv", ".ruff_cache", ".mypy_cache", ".pytest_cache", "dist", "build", "htmlcov"}
@@ -57,9 +58,11 @@ def test_the_atomic_writer_still_asks_for_durability() -> None:
     calls: list[int] = []
     target = Path(tempfile.mkdtemp()) / "probe.toml"
     with mock.patch.object(os, "fsync", calls.append):
-        _atomic_write(target, b"value = 1\n", mode=0o600)
+        atomic_write(target, b"value = 1\n")
     assert len(calls) == 1, f"os.fsync called {len(calls)} times"
     assert target.read_bytes() == b"value = 1\n"
+    if os.name != "nt":  # Windows does not report POSIX permission bits
+        assert stat.S_IMODE(target.stat().st_mode) == 0o600
 
 
 def test_no_test_sleeps_for_a_fixed_interval() -> None:

@@ -80,7 +80,7 @@ with a hint to use `--step`, which maps to `relative_step`.
 | API method | Arguments | roonctl |
 | --- | --- | --- |
 | `browse` | `hierarchy` | `browse --hierarchy`, `albums`, `artists`, `tracks`, `genres`, `composers`, `playlists`, `internet-radio` |
-| `browse` | `item_key` | `browse --item-key`, and every `play`/`action` path descent |
+| `browse` | `item_key` | `browse --item-key` (navigation only), and every `play`/`action` path descent |
 | `browse` | `input` | `browse --input` (and `search`, which sends the query as input) |
 | `browse` | `zone_or_output_id` | the global `--zone`, sent on every browse and load |
 | `browse` | `pop_all` | `Browser.reset()` — every command starts by resetting its own session |

@@ -644,7 +644,6 @@ wheels = [
 
 [[package]]
 name = "roonctl"
-version = "1.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "click" },

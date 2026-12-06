@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from types import SimpleNamespace
@@ -9,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from roonctl.client import RoonClient
-from roonctl.errors import ConnectError, RoonTimeout
+from roonctl.errors import ConnectError, ProtocolError, RoonTimeout
 from roonctl.tokens import TokenStore
 from roonctl.watch import (
     DEFAULT_SILENT_EXIT_SECONDS,
@@ -25,6 +26,7 @@ from roonctl.watch import (
 )
 
 from .fake_core import CORE_ID, TOKEN, FakeRoonCore
+from .helpers import run_cli
 
 
 def _client(core: FakeRoonCore, tmp_path) -> RoonClient:
@@ -63,6 +65,64 @@ def test_watch_includes_the_queue_snapshot(core: FakeRoonCore, tmp_path) -> None
     snapshot = events[0]
     assert snapshot["event"] == "snapshot"
     assert len(snapshot["queue_items"]) == 2
+
+
+def test_watch_fails_when_a_subscriber_handler_raises(core: FakeRoonCore, tmp_path, monkeypatch) -> None:
+    """A handler bug must end the stream with an error, not a healthy-looking exit."""
+    from roonctl import watch as watch_module
+
+    def explode(_self: WatchSession, _message: object) -> None:
+        raise RuntimeError("handler bug")
+
+    monkeypatch.setattr(watch_module.WatchSession, "_zone_handler", explode)
+    events: list[dict] = []
+
+    with _client(core, tmp_path) as client:
+
+        def emit_until_closed() -> None:
+            deadline = time.monotonic() + 3
+            while not client.conn.closed and time.monotonic() < deadline:
+                core.emit_zone_change()
+                time.sleep(0.01)
+
+        threading.Thread(target=emit_until_closed, daemon=True).start()
+        with pytest.raises(ProtocolError) as raised:
+            watch(client, WatchOptions(zone_query="Zone One", duration=5, heartbeat=0.05), events.append)
+    assert raised.value.code == "protocol_error"
+    assert "subscription handler failed" in raised.value.message
+    ends = [event for event in events if event["event"] == "end"]
+    assert len(ends) == 1 and ends[0]["reason"] == "protocol_error"
+
+
+def test_watch_cli_reports_a_subscriber_handler_failure_as_exit_10(
+    core: FakeRoonCore, paired: dict[str, str], monkeypatch
+) -> None:
+    """The process must fail loudly, with the documented error object, not exit 0."""
+    from roonctl import watch as watch_module
+
+    def explode(_self: WatchSession, _message: object) -> None:
+        raise RuntimeError("handler bug")
+
+    monkeypatch.setattr(watch_module.WatchSession, "_zone_handler", explode)
+    stop = threading.Event()
+
+    def emit_until_closed() -> None:
+        deadline = time.monotonic() + 3
+        while not stop.is_set() and time.monotonic() < deadline:
+            core.emit_zone_change()
+            time.sleep(0.01)
+
+    thread = threading.Thread(target=emit_until_closed, daemon=True)
+    thread.start()
+    try:
+        code, out, err = run_cli(["watch", "--zone", "Zone One", "--duration", "5"], paired)
+    finally:
+        stop.set()
+        thread.join(timeout=1)
+    assert code == 10, err
+    assert json.loads(err)["error"]["code"] == "protocol_error"
+    end = json.loads(out.splitlines()[-1])
+    assert end["event"] == "end" and end["reason"] == "protocol_error"
 
 
 def test_watch_stops_at_max_events(core: FakeRoonCore, tmp_path) -> None:

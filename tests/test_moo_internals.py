@@ -72,6 +72,7 @@ def connection(sock: StubSocket | None = None) -> tuple[MooConnection, StubSocke
     conn._close_reason = None
     conn._last_message_at = time.monotonic()
     conn.protocol_errors = []
+    conn._failure = None
     conn._ws = stub  # type: ignore[assignment]
     conn._reader = threading.current_thread()  # close() must not join itself
     return conn, stub
@@ -225,6 +226,7 @@ def test_read_loop_fails_requests_on_a_malformed_frame() -> None:
     assert conn.protocol_errors
     assert conn.close_reason is not None and conn.close_reason.startswith("malformed frame")
     assert isinstance(pending.error, ProtocolError)
+    assert isinstance(conn.failure, ProtocolError)
 
 
 def test_dispatch_answers_a_ping_request() -> None:
@@ -250,15 +252,21 @@ def test_dispatch_calls_a_continue_handler() -> None:
     assert [item.name for item in seen] == ["Changed"]
 
 
-def test_a_raising_continue_handler_is_recorded_not_fatal() -> None:
-    conn, _ = connection()
+def test_a_raising_continue_handler_ends_the_connection_with_a_protocol_error() -> None:
+    conn, stub = connection()
 
     def explode(_msg: MooMessage) -> None:
         raise RuntimeError("handler bug")
 
     conn._pending[11] = _Pending(on_continue=explode)
     conn._dispatch(message(verb="CONTINUE", name="Changed", request_id=11))
-    assert any("handler bug" in item for item in conn.protocol_errors)
+    failure = conn.failure
+    assert isinstance(failure, ProtocolError)
+    assert "handler bug" in failure.message
+    assert conn.closed
+    assert conn.close_reason is not None and "subscription handler failed" in conn.close_reason
+    assert len(conn.protocol_errors) == 1
+    assert stub.close_timeouts == [0.2]
 
 
 def test_dispatch_complete_wakes_the_waiter() -> None:

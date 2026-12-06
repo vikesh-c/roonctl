@@ -154,7 +154,7 @@ def play_shows(zone: Zone, *, title: str, leaf: bool) -> str | None:
     line1 = _line1(zone)
     state = str(zone.get("state") or "")
     if leaf:
-        return None if fold_name(title) in line1 else f"the zone is not playing {title!r}"
+        return None if fold_name(title) == line1 else f"the zone is not playing {title!r}"
     return None if state == "playing" or line1 else "the zone has not started playing"
 
 
@@ -189,7 +189,7 @@ def queue_holds(lines: Sequence[str] | None, titles: Sequence[str]) -> str | Non
         return None
     for title in titles:
         folded = fold_name(title)
-        if not any(folded in line for line in lines):
+        if folded not in lines:
             return title
     return None
 

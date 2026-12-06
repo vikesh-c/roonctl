@@ -56,7 +56,13 @@ def test_parse_tolerates_crlf() -> None:
 
 def test_parse_rejects_truncated_body() -> None:
     raw = b"MOO/1 COMPLETE Success\nRequest-Id: 1\nContent-Length: 10\nContent-Type: application/json\n\n{}"
-    with pytest.raises(ProtocolError, match="shorter than Content-Length"):
+    with pytest.raises(ProtocolError, match="does not match Content-Length"):
+        parse_message(raw)
+
+
+def test_parse_rejects_trailing_bytes_after_the_body() -> None:
+    raw = b"MOO/1 COMPLETE Success\nRequest-Id: 1\nContent-Length: 2\nContent-Type: application/json\n\n{}x"
+    with pytest.raises(ProtocolError, match="does not match Content-Length"):
         parse_message(raw)
 
 

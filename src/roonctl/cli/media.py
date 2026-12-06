@@ -7,7 +7,8 @@ from pathlib import Path
 
 import click
 
-from ..errors import NotFoundError, UsageError
+from ..errors import ExitCode, NotFoundError, RoonctlError, UsageError
+from ..files import atomic_write
 from . import State, emit
 
 
@@ -46,7 +47,15 @@ def _write(state: State, data: bytes, image_key: str, out: Path, content_type: s
         return
     if not out.parent.exists():
         raise NotFoundError("directory_not_found", f"directory {out.parent} does not exist", hint="create it first")
-    out.write_bytes(data)
+    try:
+        atomic_write(out, data)
+    except OSError as exc:
+        raise RoonctlError(
+            "image_unwritable",
+            f"cannot write {out}: {exc.strerror or exc}",
+            ExitCode.ERROR,
+            hint="check that the folder is writable and has free space",
+        ) from None
     payload: dict[str, object] = {
         "image_key": image_key,
         "path": str(out),
@@ -65,7 +74,12 @@ def _write(state: State, data: bytes, image_key: str, out: Path, content_type: s
 @click.option("--scale", type=click.Choice(["fit", "fill", "stretch"]), default=None, help="Scale mode (default fit).")
 @click.option("--original", is_flag=True, help="Fetch the image at its original size.")
 @click.option(
-    "--format", "image_format", type=click.Choice(["image/jpeg", "image/png"]), default="image/jpeg", show_default=True
+    "--image-format",
+    "--format",
+    "image_format",
+    type=click.Choice(["image/jpeg", "image/png"]),
+    default="image/jpeg",
+    show_default=True,
 )
 @click.pass_obj
 def art(
@@ -109,7 +123,12 @@ def art(
 @click.option("--scale", type=click.Choice(["fit", "fill", "stretch"]), default=None, help="Scale mode (default fit).")
 @click.option("--original", is_flag=True, help="Fetch the image at its original size.")
 @click.option(
-    "--format", "image_format", type=click.Choice(["image/jpeg", "image/png"]), default="image/jpeg", show_default=True
+    "--image-format",
+    "--format",
+    "image_format",
+    type=click.Choice(["image/jpeg", "image/png"]),
+    default="image/jpeg",
+    show_default=True,
 )
 @click.pass_obj
 def image(

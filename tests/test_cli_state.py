@@ -10,7 +10,7 @@ import pytest
 
 from roonctl import cli as cli_module
 from roonctl import discovery as discovery_module
-from roonctl.cli import State, emit, emit_error, emit_line, require_dry_run, zone_view
+from roonctl.cli import State, emit, emit_error, zone_view
 from roonctl.config import CoreConfig, Settings, load, replace_core
 from roonctl.discovery import Discovery
 from roonctl.errors import AmbiguousError, ConnectError, NotFoundError, UsageError
@@ -21,7 +21,6 @@ from roonctl.resolve import (
     resolve_zone,
     zone_volume_percent,
 )
-from roonctl.schemas import schema_for
 from roonctl.sood import CoreAnnouncement
 from roonctl.tokens import TokenStore
 
@@ -200,14 +199,12 @@ def test_emit_variants(capsys) -> None:
     emit(state, {"a": 1}, "plain text")
     emit(state, {"a": 1})
     emit(state, {}, lambda data: f"callable {data}")
-    emit_line({"b": 2})
     emit_error(UsageError("bad", hint="try again"), json_mode=False)
     captured = capsys.readouterr()
     lines = captured.out.splitlines()
     assert lines[0] == "plain text"
     assert '"a": 1' in captured.out
     assert any(line.startswith("callable") for line in lines)
-    assert json.loads(next(line for line in lines if line.startswith('{"b"'))) == {"b": 2}
     assert "roonctl: usage: bad" in captured.err and "hint: try again" in captured.err
 
 
@@ -232,13 +229,6 @@ def test_zone_view_omits_volume_percent_without_a_volume() -> None:
     zone = {"zone_id": "z1", "display_name": "One", "outputs": [{"output_id": "o1", "display_name": "Amp"}]}
     view = zone_view(zone, [{"output_id": "o1", "zone_id": "z1", "display_name": "Amp"}])
     assert view["outputs"] == [{"output_id": "o1", "zone_id": "z1", "display_name": "Amp"}]
-
-
-def test_require_dry_run_only_echoes_in_dry_run(capsys) -> None:
-    require_dry_run(State(settings=Settings(path=Path("/tmp/x.toml"))), {"a": 1})
-    assert capsys.readouterr().out == ""
-    require_dry_run(State(settings=Settings(path=Path("/tmp/x.toml")), dry_run=True), {"a": 1})
-    assert json.loads(capsys.readouterr().out) == {"a": 1}
 
 
 def test_timeout_environment_is_validated(tmp_path: Path) -> None:
@@ -393,9 +383,13 @@ def test_zone_volume_percent_reports_the_first_capable_output() -> None:
     assert zone_volume_percent(zone, [{"output_id": "o1", "zone_id": "z1", "display_name": "Amp"}]) is None
 
 
-def test_schema_for_unknown_name_is_a_key_error() -> None:
-    with pytest.raises(KeyError, match="known:"):
-        schema_for("nope")
+def test_schema_command_rejects_an_unknown_name(tmp_path: Path) -> None:
+    env = {"ROONCTL_CONFIG": str(tmp_path / "config.toml"), "ROONCTL_TOKENS": str(tmp_path / "tokens.json")}
+    code, _data, err = run_cli(["schema", "nope"], env)
+    assert code == 5
+    payload = json.loads(err)["error"]
+    assert payload["code"] == "schema_not_found"
+    assert "known:" in payload["hint"]
 
 
 def test_skill_renderers_reject_a_broken_bundle(monkeypatch) -> None:

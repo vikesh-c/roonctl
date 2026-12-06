@@ -13,13 +13,13 @@ from __future__ import annotations
 import json
 import os
 import re
-import tempfile
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .errors import NotFoundError, UsageError
+from .files import atomic_write
 
 DEFAULT_PORT = 9330
 DEFAULT_TIMEOUT = 10.0
@@ -292,25 +292,9 @@ def dumps(settings: Settings) -> str:
 def save(settings: Settings, path: Path | None = None) -> Path:
     """Atomically write the config with owner-only directory permissions."""
     target = path or settings.path
-    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     text = dumps(settings)
-    _atomic_write(target, text.encode("utf-8"), mode=0o600)
+    atomic_write(target, text.encode("utf-8"))
     return target
-
-
-def _atomic_write(target: Path, payload: bytes, *, mode: int) -> None:
-    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    descriptor, temporary = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
-    try:
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(temporary, mode)
-        os.replace(temporary, target)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
 
 
 def replace_core(settings: Settings, core: CoreConfig) -> Settings:

@@ -4,6 +4,50 @@ All notable changes are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.0.1] - 2026-12-06
+
+### Fixed
+
+- `browse` no longer runs an item's action. Selecting with `--item-key` requires the
+  item's own `--item-hint`: `list` and `action_list` navigate, and `action` is refused
+  with a pointer to `play` and `action`. `--dry-run` with `--item-key` prints the
+  selection it would make and sends no browse request.
+- `volume --by` and `volume --set` report the percent the output will actually reach
+  after the Core snaps the value to its native step, instead of the unsnapped request.
+- `play` chooses only an action titled Play Now, Play Album, Play Artist, Play Track or
+  Play Playlist. A level that offers only Queue or Start Radio is refused with
+  `not_playable` and the actions it does offer, instead of running the first one.
+- `watch` exits with code 10 and an error object when a subscription handler fails,
+  instead of losing updates and exiting as if the stream were healthy.
+- A level or queue row is verified by its whole title, so a different track whose title
+  contains the planned one no longer counts as proof.
+- Image output is written to a temporary file and renamed into place, so a failed or
+  interrupted write cannot truncate an existing file.
+- A MOO frame whose body length differs from `Content-Length` is rejected as a protocol
+  error instead of being silently trimmed.
+
+### Changed
+
+- Image output is written owner-only (0600), like the config and token files.
+- `art` and `image` accept `--image-format`, matching the JSON field and the Roon API;
+  `--format` remains as an alias.
+- The project version is declared once, in `src/roonctl/__init__.py`. The installed
+  package metadata, `roonctl --version` and the bundled skill stamp are checked against
+  it.
+
+### Security
+
+- `SECURITY.md` states the real trust model: Roon's Extension API runs over a plaintext
+  `ws://` WebSocket on the local network, so the token is sent to the endpoint that
+  reports the expected Core id, with no certificate to pin. The policy describes the
+  exposure that trust model implies and how to reduce it.
+- The promise that image writes are atomic is now true in the code.
+
+### Notes
+
+- 761 tests, 95% branch coverage, gate green on Python 3.11, 3.12 and 3.13 from the
+  committed `uv.lock`.
+
 ## [1.0.0] - 2026-12-05
 
 The first stable release. roonctl is an unofficial command-line client for Roon's
@@ -62,7 +106,7 @@ the library from a shell or from an AI agent. No daemon, no GUI, no vendor SDK.
 - Human-readable output replaces terminal control characters, so a Core name or a track
   tag cannot retitle the window, clear the screen or set the clipboard.
 - The installer pins the release tag `v1.0.0` by default, and the release workflow
-  refuses a tag that does not match `pyproject.toml` or is not on `main`.
+  refuses a tag that does not match the declared version or is not on `main`.
 - The Roon extension registration carries no email address: the Core's required `email`
   field is sent as an empty string, and the contact points at the repository.
 - CI runs CodeQL, gitleaks over the full history, `pip-audit` against the lock, and
@@ -71,7 +115,7 @@ the library from a shell or from an AI agent. No daemon, no GUI, no vendor SDK.
 
 ### Notes
 
-- 740 tests, 96% branch coverage, gate green on Python 3.11, 3.12 and 3.13 from the
+- 740 tests, 95% branch coverage, gate green on Python 3.11, 3.12 and 3.13 from the
   committed `uv.lock`.
 - MIT licensed. Unofficial; not affiliated with or endorsed by Roon Labs. Roon is a
   trademark of Roon Labs.

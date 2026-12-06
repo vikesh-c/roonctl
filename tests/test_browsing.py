@@ -257,15 +257,25 @@ def test_choose_action_matches_a_requested_title() -> None:
     assert chosen["title"] == "Queue"
 
 
-def test_choose_action_prefers_a_play_action_then_the_first_candidate() -> None:
-    assert choose_action([_action("Queue"), _action("Play Radio")], None)["title"] == "Play Radio"
+def test_choose_action_prefers_an_explicit_play_action() -> None:
+    menu = [_item("Play Album", hint="action_list"), _action("Queue"), _action("Play Now")]
+    assert choose_action(menu, None)["title"] == "Play Now"
     assert choose_action([_item("Play Album", hint="action_list"), _action("Queue")], None)["title"] == "Play Album"
+
+
+def test_choose_action_does_not_treat_radio_or_queue_as_play() -> None:
+    for menu in ([_action("Queue"), _action("Play Radio")], [_action("Queue"), _action("Add Next")]):
+        with pytest.raises(UnsupportedError) as excinfo:
+            choose_action(menu, None)
+        assert excinfo.value.code == "not_playable"
+        assert excinfo.value.details["available_actions"] == [item["title"] for item in menu]
 
 
 def test_choose_action_refuses_a_level_with_no_actions() -> None:
     with pytest.raises(UnsupportedError) as excinfo:
         choose_action([_item("Just a track", hint="list")], None)
     assert excinfo.value.code == "not_playable"
+    assert excinfo.value.details["available_actions"] == []
 
 
 def test_play_item_opens_an_action_list_and_plans_without_sending() -> None:
