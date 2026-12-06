@@ -41,7 +41,6 @@ All notable changes are recorded here. The format follows
   `ws://` WebSocket on the local network, so the token is sent to the endpoint that
   reports the expected Core id, with no certificate to pin. The policy describes the
   exposure that trust model implies and how to reduce it.
-- The promise that image writes are atomic is now true in the code.
 
 ### Notes
 
