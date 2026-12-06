@@ -163,6 +163,7 @@ class _Stream:
         self.count = 0
         self.stopped = threading.Event()
         self.reason = "signal"
+        self.failure: RoonctlError | None = None
         self.deadline = time.monotonic() + options.duration if options.duration else None
 
     def send(self, event: WatchEvent) -> None:
@@ -174,14 +175,24 @@ class _Stream:
         if self.options.max_events is not None and self.count >= self.options.max_events:
             self.stop("max_events")
 
-    def stop(self, reason: str) -> None:
+    def stop(self, reason: str, failure: RoonctlError | None = None) -> None:
         self.reason = reason
+        if failure is not None:
+            self.failure = failure
         self.stopped.set()
 
     def resume(self) -> None:
         """Clear a connection loss so a reconnected session can stream again."""
         self.reason = "signal"
+        self.failure = None
         self.stopped.clear()
+
+    def finish(self) -> int:
+        """Emit the end event, then fail loudly if an error stopped the stream."""
+        self.emit({"event": "end", "events": self.count, "reason": self.reason, "ts": timestamp()})
+        if self.failure is not None:
+            raise self.failure
+        return 3 if self.reason == "connection_lost" else 0
 
 
 class WatchSession:
@@ -288,7 +299,10 @@ class WatchSession:
                 if self.client.conn.closed:
                     # Roon allows one live registration per extension id: another
                     # roonctl process replaces this one and the Core drops the socket.
-                    self.stream.stop("connection_lost")
+                    # A handler failure also closes the socket, but with an error the
+                    # stream must report instead of calling it a lost link.
+                    failure = self.client.conn.failure
+                    self.stream.stop("protocol_error" if failure is not None else "connection_lost", failure)
                     break
                 if self.stream.deadline is not None and time.monotonic() >= self.stream.deadline:
                     self.stream.stop("duration")
@@ -464,5 +478,4 @@ def watch(client: RoonClient, options: WatchOptions, emit: EventSink) -> int:
             stream.resume()
     finally:
         current.close()
-    emit({"event": "end", "events": stream.count, "reason": stream.reason, "ts": timestamp()})
-    return 3 if stream.reason == "connection_lost" else 0
+    return stream.finish()

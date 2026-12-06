@@ -33,6 +33,9 @@ from .errors import ConnectError, ProtocolError, RoonctlError, RoonTimeout
 
 JSON_CONTENT_TYPE = "application/json"
 _MAX_MESSAGE_BYTES = 16 * 1024 * 1024
+# A broken stream stops at its first failure; the cap only keeps a long-lived
+# connection from accumulating one string per bad frame if a caller keeps it open.
+_MAX_PROTOCOL_ERRORS = 8
 # The Core does not answer WebSocket close frames, so the default three second
 # wait in websocket-client makes every command three seconds slower.
 CLOSE_TIMEOUT = 0.2
@@ -132,12 +135,12 @@ def _decode_body(headers: Mapping[str, str], body_bytes: bytes) -> object | None
         raise ProtocolError(f"MOO Content-Length is not an integer: {content_length_raw!r}") from exc
     if content_length < 0 or content_length > _MAX_MESSAGE_BYTES:
         raise ProtocolError(f"MOO Content-Length out of range: {content_length}")
-    if len(body_bytes) < content_length:
+    if len(body_bytes) != content_length:
         raise ProtocolError(
-            "MOO body is shorter than Content-Length",
+            "MOO body length does not match Content-Length",
             details={"expected": content_length, "got": len(body_bytes)},
         )
-    payload = body_bytes[:content_length]
+    payload = body_bytes
     if not content_type:
         raise ProtocolError("MOO message has Content-Length but no Content-Type")
     if not content_type.lower().startswith(JSON_CONTENT_TYPE):
@@ -256,6 +259,10 @@ class MooConnection:
         self._last_message_at = time.monotonic()
         self._deadline: float | None = None
         self.protocol_errors: list[str] = []
+        # The first failure that ended the connection, so a long-lived command such
+        # as ``watch`` can report why its stream stopped instead of calling every
+        # close a lost link.
+        self._failure: RoonctlError | None = None
         try:
             raw = websocket.create_connection(url, timeout=connect_timeout, enable_multithread=True)
         except Exception as exc:  # websocket raises several unrelated types
@@ -361,6 +368,12 @@ class MooConnection:
         return self._close_reason
 
     @property
+    def failure(self) -> RoonctlError | None:
+        """The error that ended the connection, if it did not end normally."""
+        with self._lock:
+            return self._failure
+
+    @property
     def last_message_at(self) -> float:
         """Monotonic time of the last frame received, for liveness checks."""
         with self._lock:
@@ -454,7 +467,8 @@ class MooConnection:
                 # request it belongs to could never be matched, so fail it with the
                 # documented protocol error instead of waiting for a timeout.
                 with self._lock:
-                    self.protocol_errors.append(str(exc))
+                    if len(self.protocol_errors) < _MAX_PROTOCOL_ERRORS:
+                        self.protocol_errors.append(str(exc))
                 failure = exc
                 self._close_reason = f"malformed frame from the Core: {exc.message}"
                 break
@@ -524,10 +538,24 @@ class MooConnection:
         try:
             handler(message)
         except Exception as exc:  # a subscriber must not kill the reader thread
+            # A handler bug means the stream is no longer trustworthy: stop the
+            # connection with a protocol error so the command fails instead of
+            # dropping updates and exiting as if the stream were healthy.
+            failure = ProtocolError(
+                f"subscription handler failed: {exc}",
+                details={"message": message.name, "request_id": message.request_id},
+            )
             with self._lock:
-                self.protocol_errors.append(f"subscription handler failed: {exc}")
+                if len(self.protocol_errors) < _MAX_PROTOCOL_ERRORS:
+                    self.protocol_errors.append(str(failure))
+            self._fail_all(failure)
 
     def _fail_all(self, failure: RoonctlError | None = None) -> None:
+        with self._lock:
+            if failure is not None and self._failure is None:
+                self._failure = failure
+                if self._close_reason is None:
+                    self._close_reason = failure.message
         self._closed.set()
         with self._lock:
             pending = list(self._pending.values())
