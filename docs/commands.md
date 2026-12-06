@@ -101,7 +101,7 @@ Options:
                                   [1<=x<=10000]
   --scale [fit|fill|stretch]      Scale mode (default fit).
   --original                      Fetch the image at its original size.
-  --format [image/jpeg|image/png]
+  --image-format, --format [image/jpeg|image/png]
                                   [default: image/jpeg]
   --help                          Show this message and exit.
 ```
@@ -165,30 +165,33 @@ Usage: roonctl browse [OPTIONS] [PATH]...
   Read any browse hierarchy, optionally descending a path of item titles.
 
 Options:
-  --hierarchy TEXT            Browse hierarchy name.  [default: browse]
-  --limit INTEGER RANGE       Items to show.  [default: 50; 1<=x<=2000]
-  --all                       Show up to --max-items.
-  --offset INTEGER RANGE      [default: 0; x>=0]
-  --item-key TEXT             Browse this item_key directly (may execute an
-                              action).
-  --input TEXT                Send input to an input_prompt item (e.g. a
-                              search box).
-  --match TEXT                Keep items whose any field contains TEXT
-                              (repeatable; AND across filters).
-  --match-title TEXT          Match the title field.
-  --match-subtitle TEXT       Match the subtitle (artist) field.
-  --match-field FIELD=TEXT    Keep items whose FIELD contains TEXT, e.g.
-                              subtitle=artist (repeatable).
-  --exclude TEXT              Drop items whose any field contains TEXT
-                              (repeatable).
-  --exclude-title TEXT        Exclude by title.
-  --exclude-subtitle TEXT     Exclude by subtitle (artist).
-  --exclude-field FIELD=TEXT  Drop items whose FIELD contains TEXT, e.g.
-                              hint=action (repeatable).
-  --regex                     Treat every --match/--exclude value as a regular
-                              expression.
-  --max-items INTEGER RANGE   [default: 2000; 1<=x<=5000]
-  --help                      Show this message and exit.
+  --hierarchy TEXT                Browse hierarchy name.  [default: browse]
+  --limit INTEGER RANGE           Items to show.  [default: 50; 1<=x<=2000]
+  --all                           Show up to --max-items.
+  --offset INTEGER RANGE          [default: 0; x>=0]
+  --item-key TEXT                 Browse this item_key directly; needs --item-
+                                  hint and refuses actions.
+  --item-hint [list|action_list|action]
+                                  Hint for --item-key, from the item's browse
+                                  output. 'action' is refused.
+  --input TEXT                    Send input to an input_prompt item (e.g. a
+                                  search box).
+  --match TEXT                    Keep items whose any field contains TEXT
+                                  (repeatable; AND across filters).
+  --match-title TEXT              Match the title field.
+  --match-subtitle TEXT           Match the subtitle (artist) field.
+  --match-field FIELD=TEXT        Keep items whose FIELD contains TEXT, e.g.
+                                  subtitle=artist (repeatable).
+  --exclude TEXT                  Drop items whose any field contains TEXT
+                                  (repeatable).
+  --exclude-title TEXT            Exclude by title.
+  --exclude-subtitle TEXT         Exclude by subtitle (artist).
+  --exclude-field FIELD=TEXT      Drop items whose FIELD contains TEXT, e.g.
+                                  hint=action (repeatable).
+  --regex                         Treat every --match/--exclude value as a
+                                  regular expression.
+  --max-items INTEGER RANGE       [default: 2000; 1<=x<=5000]
+  --help                          Show this message and exit.
 ```
 
 ## `roonctl commands`
@@ -513,7 +516,7 @@ Options:
                                   [1<=x<=10000]
   --scale [fit|fill|stretch]      Scale mode (default fit).
   --original                      Fetch the image at its original size.
-  --format [image/jpeg|image/png]
+  --image-format, --format [image/jpeg|image/png]
                                   [default: image/jpeg]
   --help                          Show this message and exit.
 ```

@@ -33,7 +33,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -eu
-          version="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          version="$(python scripts/version.py)"
           test "$TAG" = "v$version"
           git fetch --no-tags origin main:refs/remotes/origin/main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main

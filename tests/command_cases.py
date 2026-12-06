@@ -2,7 +2,7 @@
 
 Shared by the schema-drift test (which validates every output against its published
 schema) and the golden test (which compares every output byte-for-byte with the
-0.5.0 capture, so a refactor cannot change what a caller sees).
+committed capture, so a refactor cannot change what a caller sees).
 """
 
 from __future__ import annotations

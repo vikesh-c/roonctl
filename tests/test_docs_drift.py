@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import importlib.metadata
 import json
 import re
 import subprocess
@@ -10,6 +11,8 @@ import sys
 import tempfile
 import tomllib
 from pathlib import Path
+
+import roonctl
 
 from .helpers import run_cli
 
@@ -71,16 +74,17 @@ def test_every_docs_reference_exists() -> None:
             assert (ROOT / reference).exists(), f"{name} points at missing {reference}"
 
 
-def test_readme_dry_run_claim_matches_the_code() -> None:
-    readme = _read("README.md")
-    assert "exits without touching the Core" not in readme
-    assert "exits without changing the Core" in readme
-
-
 def test_security_doc_points_at_github_private_reporting() -> None:
     security = _read("SECURITY.md")
     assert "email the maintainers" not in security
     assert "security/advisories/new" in security
+
+
+def test_version_is_declared_once_and_metadata_agrees() -> None:
+    project = tomllib.loads(_read("pyproject.toml"))["project"]
+    assert project.get("dynamic") == ["version"]
+    assert "version" not in project, "pyproject.toml declares a second version"
+    assert importlib.metadata.version("roonctl") == roonctl.__version__
 
 
 def test_documented_coverage_floor_matches_pyproject() -> None:

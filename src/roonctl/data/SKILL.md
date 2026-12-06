@@ -1,7 +1,7 @@
 ---
 name: roonctl
 description: Use when controlling Roon (zones, playback, volume, browsing, queue, live events) from the command line or an agent.
-version: 1.0.0
+version: 1.0.1
 ---
 
 # roonctl
@@ -11,7 +11,7 @@ add `--json` to force it. Failures print `{"error": {...}}` on stderr and exit n
 The CLI opens a connection, acts, verifies what it can, and exits, so it is safe to call
 per step.
 
-<!-- roonctl-skill-version: 1.0.0 -->
+<!-- roonctl-skill-version: 1.0.1 -->
 
 ## Setup, once per machine
 
@@ -82,8 +82,10 @@ roonctl search "artist" --json
 roonctl queue --zone Office --limit 20 --json
 ```
 
-`browse` is read-only: it refuses to select an item whose `hint` is `action`
-(selecting one can start playback). Use `play` or `action` for that. Every field of an
+`browse` never runs an item's action: selecting an item whose `hint` is `action` is
+refused, because selecting one can start playback. Use `play` or `action` for that.
+`browse --item-key` requires `--item-hint` taken from the item's own output; `list` and
+`action_list` are accepted and `action` is refused. Every field of an
 item is filterable: `--match` searches all fields, `--match-title`, `--match-subtitle`
 and `--match-field path=text` narrow one, `--exclude*` removes, and `--regex` treats the
 pattern as a regular expression. Dotted paths reach nested fields
