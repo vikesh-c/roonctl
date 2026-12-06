@@ -121,6 +121,17 @@ def _register(
             complete_on=REGISTER_RESULTS,
         )
     except RoonTimeout as exc:
+        if allow_pairing and not token:
+            waited = register_timeout if register_timeout is not None else timeout
+            raise AuthError(
+                f"pairing timed out after {waited:g} seconds waiting for the Enable tap in Roon",
+                hint=(
+                    "run `roonctl pair` again to reopen the pairing window, or give it longer "
+                    "with `roonctl pair --wait 300`"
+                ),
+                code="pairing_timeout",
+                details={"core_id": core_id, "waited_seconds": waited},
+            ) from exc
         hint = "run `roonctl pair` and tap Enable for the roonctl extension in Roon"
         if token:
             hint = (

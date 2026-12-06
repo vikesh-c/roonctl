@@ -4,18 +4,17 @@
 # POSIX sh for macOS and Linux. On Windows use `uv tool install roonctl` or
 # `pipx install roonctl` instead: this script is not a PowerShell script.
 #
-#   curl -fsSL https://raw.githubusercontent.com/vikesh-c/roonctl/v1.0.0/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/vikesh-c/roonctl/main/install.sh | sh
 #   sh install.sh --no-skill
-#   sh install.sh --ref v0.1.0
+#   sh install.sh --ref v1.0.2
 #
-# Environment: ROONCTL_REPO (default vikesh-c/roonctl), ROONCTL_REF (default v1.0.0).
+# Environment: ROONCTL_REF (pin a tag or branch; default: the latest PyPI release),
+# ROONCTL_REPO (the repository used with ROONCTL_REF; default vikesh-c/roonctl).
 
 set -eu
 
 REPO="${ROONCTL_REPO:-vikesh-c/roonctl}"
-# A release tag, not a branch: the install runs the tree's build backend, so it must
-# name an immutable ref that a tag ruleset protects after publication.
-REF="${ROONCTL_REF:-v1.0.0}"
+REF="${ROONCTL_REF:-}"
 INSTALL_SKILL=1
 
 usage() {
@@ -23,7 +22,7 @@ usage() {
 Usage: install.sh [--no-skill] [--ref REF]
 
   --no-skill   Install the CLI only, not the bundled agent skill.
-  --ref REF    Git tag or branch to install (default: v1.0.0).
+  --ref REF    Install a git tag or branch instead of the latest PyPI release.
 EOF
 }
 
@@ -41,8 +40,13 @@ if ! command -v uv >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "Installing roonctl from $REPO@$REF"
-uv tool install --force "git+https://github.com/$REPO.git@$REF"
+if [ -n "$REF" ]; then
+  echo "Installing roonctl from $REPO@$REF"
+  uv tool install --force "git+https://github.com/$REPO.git@$REF"
+else
+  echo "Installing the latest roonctl release from PyPI"
+  uv tool install --force roonctl
+fi
 
 if [ "$INSTALL_SKILL" -eq 1 ]; then
   if command -v roonctl >/dev/null 2>&1; then
