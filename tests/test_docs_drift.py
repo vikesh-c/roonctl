@@ -87,6 +87,49 @@ def test_version_is_declared_once_and_metadata_agrees() -> None:
     assert importlib.metadata.version("roonctl") == roonctl.__version__
 
 
+def test_the_installer_and_readme_never_pin_a_stale_version() -> None:
+    """The installer tracks the latest release; the one remaining doc tag is current."""
+    version = roonctl.__version__
+    install_tag = re.compile(r"(?<![\w.])v(\d+\.\d+\.\d+)(?![\w.])")
+    installer = _read("install.sh")
+    assert "ROONCTL_REF:-v" not in installer, "install.sh pins a tag again"
+    assert "uv tool install --force roonctl" in installer, "install.sh no longer installs from PyPI"
+    for name in ("install.sh", "README.md"):
+        stale = {tag for tag in install_tag.findall(_read(name)) if tag != version}
+        assert not stale, f"{name} pins {sorted(stale)}; the project version is {version}"
+    assert "raw.githubusercontent.com/vikesh-c/roonctl/main/install.sh" in _read("README.md")
+
+
+def _root_help() -> str:
+    code, out, err = run_cli(["--help"], {})
+    assert code == 0, err
+    return out
+
+
+def _quick_start_block(help_text: str) -> str:
+    block = re.search(r"Quick start:\n((?:  .*\n?)+)", help_text)
+    assert block, help_text
+    return block.group(1)
+
+
+def test_help_quick_start_is_discover_pair_zones() -> None:
+    help_text = _root_help()
+    quick = _quick_start_block(help_text)
+    assert re.findall(r"\broonctl ([a-z][a-z -]*)", quick) == ["discover", "pair", "zones"]
+    fallback = help_text.split(quick, 1)[1]
+    assert "config core add main --host" in fallback
+    assert "roonctl pair --core main" in fallback
+
+
+def test_help_quick_start_matches_the_readme_quick_start() -> None:
+    readme = _read("README.md").split("## Quick start", 1)[1].split("\n## ", 1)[0]
+    positions = []
+    for command in ("roonctl discover", "roonctl pair", "roonctl zones"):
+        assert command in readme, f"README Quick start omits {command}"
+        positions.append(readme.index(command))
+    assert positions == sorted(positions), "README Quick start is not discover, pair, zones"
+
+
 def test_documented_coverage_floor_matches_pyproject() -> None:
     floor = tomllib.loads(_read("pyproject.toml"))["tool"]["coverage"]["report"]["fail_under"]
     for name in ("README.md", "CONTRIBUTING.md"):

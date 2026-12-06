@@ -4,6 +4,32 @@ All notable changes are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.0.2] - 2026-12-06
+
+### Changed
+
+- The installer installs the latest release from PyPI by default, so a later install
+  stays current without editing the script. `--ref REF` still installs a specific tag
+  or branch, and the README's curl command now uses the stable `main` path.
+- `roonctl --help` starts with `discover`, `pair` and `zones`; `config core add --host`
+  is shown as the fallback for a Core that discovery cannot find, or when several Cores
+  answer.
+- A pairing timeout now says how long it waited, and tells you to run `roonctl pair`
+  again or to allow more time with `--wait`.
+
+### Added
+
+- A "Troubleshooting the first connection" section in the README covering a Core that
+  discovery cannot find (network, firewall, Docker/WSL/VM NAT), the Extensions entry,
+  the two-minute pairing window, and removing or re-pairing the extension.
+- The test suite fails when the installer or README pins a release tag other than
+  `__version__`, so an install instruction cannot go stale unnoticed.
+
+### Notes
+
+- 765 tests, and the gate passes on Python 3.11, 3.12 and 3.13 from the committed
+  `uv.lock`.
+
 ## [1.0.1] - 2026-12-06
 
 ### Fixed

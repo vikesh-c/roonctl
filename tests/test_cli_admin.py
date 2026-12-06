@@ -80,6 +80,25 @@ def test_zones_without_a_token_fails_with_auth_exit_code(tmp_path: Path, unpaire
     assert json.loads(err)["error"]["code"] == "auth_timeout"
 
 
+def test_pair_timeout_tells_the_user_to_run_pair_again(tmp_path: Path, unpaired_core: FakeRoonCore) -> None:
+    config = tmp_path / "config.toml"
+    save(
+        Settings(path=config, cores={"test": CoreConfig(name="test", host=unpaired_core.host, port=unpaired_core.port)})
+    )
+    env = {
+        "ROONCTL_CONFIG": str(config),
+        "ROONCTL_TOKENS": str(tmp_path / "tokens.json"),
+        "ROONCTL_JSON": "0",
+    }
+    code, out, err = run_cli(["pair", "--wait", "5"], env)
+    assert code == 4
+    assert out == ""
+    assert "In Roon: Settings > Extensions > roonctl > Enable" in err
+    assert "pairing timed out after 5 seconds" in err
+    assert "run `roonctl pair` again" in err
+    assert "--wait" in err
+
+
 def test_config_lifecycle(tmp_path: Path) -> None:
     config = tmp_path / "nested" / "config.toml"
     env = {"ROONCTL_CONFIG": str(config), "ROONCTL_TOKENS": str(tmp_path / "tokens.json")}
