@@ -66,6 +66,8 @@ you do not own.
 - A pull request says what changed, how it was verified, and what is risky. Include the
   output of `./scripts/check.sh`.
 - Do not commit tokens, config files, personal hosts or library contents.
+- Dependency updates arrive monthly from Dependabot: patch and minor updates enable
+  auto-merge once every required check passes, and major updates stay open for review.
 
 ## Release
 
