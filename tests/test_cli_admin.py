@@ -284,6 +284,26 @@ def test_art_missing_directory_is_a_not_found(paired: dict[str, str], tmp_path: 
     assert json.loads(err)["error"]["code"] == "directory_not_found"
 
 
+def test_art_write_failure_leaves_the_old_file(paired: dict[str, str], tmp_path: Path, monkeypatch) -> None:
+    """A failed image write must leave the destination untouched, not truncated."""
+    out = tmp_path / "cover.jpg"
+    out.write_bytes(b"old image")
+    real_replace = os.replace
+
+    def full_disk(source: str, destination: str, *args: object, **kwargs: object) -> None:
+        if Path(destination).name == out.name:
+            raise OSError(28, "No space left on device")
+        real_replace(source, destination, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr("roonctl.files.os.replace", full_disk)
+    code, _out, err = run_cli(["art", "--zone", "Zone One", "--out", str(out)], paired)
+    assert code == 1
+    assert json.loads(err)["error"]["code"] == "image_unwritable", err
+    assert out.read_bytes() == b"old image"
+    leftovers = [path.name for path in tmp_path.iterdir() if path.name.startswith(".cover.jpg.")]
+    assert leftovers == []
+
+
 def test_config_env_overrides_file(tmp_path: Path, core: FakeRoonCore) -> None:
     config = tmp_path / "config.toml"
     save(Settings(path=config, cores={"wrong": CoreConfig(name="wrong", host="127.0.0.1", port=1)}))

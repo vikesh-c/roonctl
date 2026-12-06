@@ -33,12 +33,14 @@ no background sync. This document explains the pieces and the decisions behind t
 │ tokens.py       owner-only token file                        │
 ├─────────────────────────────────────────────────────────────┤
 │ errors.py       one error type and the exit-code table       │
+│ files.py        atomic file writes                           │
 └─────────────────────────────────────────────────────────────┘
 ```
 
-Dependencies point downward. `errors.py` is the floor: every layer raises the same
-error types, so it sits below even the protocol layer. The CLI knows about services;
-services know about MOO; nothing above MOO knows about WebSockets.
+Dependencies point downward. `errors.py` is the error floor: every layer raises the
+same error types, so it sits below even the protocol layer. `files.py` has no package
+imports; config, tokens and image output all write through it. The CLI knows about
+services; services know about MOO; nothing above MOO knows about WebSockets.
 
 ## Zero-config discovery
 
