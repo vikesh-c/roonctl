@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from .errors import UnsupportedError
 from .models import Output, Volume, parse_volume, with_volume_value
 
-PWM_MIN = 0
-PWM_MAX = 100
+PERCENT_MIN = 0
+PERCENT_MAX = 100
 
 
 def _number(value: object) -> float | None:
@@ -50,7 +50,7 @@ def raw_to_percent(volume: Volume) -> int | None:
     if span <= 0:
         return 0 if value <= minimum else 100
     percent = round((value - minimum) / span * 100)
-    return max(PWM_MIN, min(PWM_MAX, int(percent)))
+    return max(PERCENT_MIN, min(PERCENT_MAX, int(percent)))
 
 
 def _step(volume: Volume) -> float:
@@ -101,6 +101,22 @@ def relative_raw(volume: Volume, percent_delta: float) -> float:
     return round(delta, 3)
 
 
+def _clamp_raw(volume: Volume, raw: float) -> float:
+    """Clamp a native volume value to the range the output reports."""
+    minimum = _number(volume.get("min"))
+    maximum = _number(volume.get("max"))
+    if minimum is not None:
+        raw = max(minimum, raw)
+    if maximum is not None:
+        raw = min(maximum, raw)
+    return raw
+
+
+def _target_percent(volume: Volume, raw: float) -> int | None:
+    """The percent a plan will leave the output at, after snapping and clamping."""
+    return raw_to_percent(with_volume_value(volume, _clamp_raw(volume, raw)))
+
+
 def volume_view(output: Output) -> dict[str, object]:
     volume = volume_of(output)
     payload: dict[str, object] = {
@@ -145,7 +161,7 @@ def plan_absolute(output: Output, percent: float) -> VolumePlan:
             details={"output": output.get("output_id")},
         )
     raw = percent_to_raw(volume, percent)
-    return VolumePlan(output, "absolute", raw, raw_to_percent(volume), round(percent))
+    return VolumePlan(output, "absolute", raw, raw_to_percent(volume), _target_percent(volume, raw))
 
 
 def plan_relative(output: Output, percent_delta: float) -> VolumePlan:
@@ -157,7 +173,8 @@ def plan_relative(output: Output, percent_delta: float) -> VolumePlan:
         )
     delta = relative_raw(volume, percent_delta)
     current = raw_to_percent(volume)
-    target = None if current is None else max(0, min(100, current + round(percent_delta)))
+    value = _number(volume.get("value"))
+    target = None if value is None else _target_percent(volume, value + delta)
     return VolumePlan(output, "relative", delta, current, target)
 
 
@@ -172,13 +189,8 @@ def plan_raw(output: Output, raw: float) -> VolumePlan:
     volume = volume_of(output)
     if volume is None:
         raise UnsupportedError(f"{output.get('display_name')!r} has no volume control", code="volume_unsupported")
-    minimum = _number(volume.get("min"))
-    maximum = _number(volume.get("max"))
-    if minimum is not None:
-        raw = max(minimum, raw)
-    if maximum is not None:
-        raw = min(maximum, raw)
-    return VolumePlan(output, "absolute", raw, raw_to_percent(volume), raw_to_percent(with_volume_value(volume, raw)))
+    raw = _clamp_raw(volume, raw)
+    return VolumePlan(output, "absolute", raw, raw_to_percent(volume), _target_percent(volume, raw))
 
 
 def volume_capable(outputs: Sequence[Output]) -> list[Output]:

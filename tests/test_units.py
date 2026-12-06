@@ -164,6 +164,66 @@ def test_plan_absolute_and_relative() -> None:
     assert step.value == 2
 
 
+@pytest.mark.parametrize(
+    ("step", "value", "delta", "sent", "target"),
+    [
+        # The Core snaps a relative move to its native step; the plan reports what the
+        # snapped move leaves behind, not the unsnapped request.
+        (5, 50, 1, 5, 55),
+        (5, 50, -1, -5, 45),
+        (5, 50, 7, 5, 55),
+        (5, 97, 10, 10, 100),
+        (5, 3, -10, -10, 0),
+        (1, 50, 1, 1, 51),
+        (1, 50, -1, -1, 49),
+        (1, 50, 0.4, 1, 51),
+    ],
+)
+def test_plan_relative_reports_the_snapped_target(
+    step: int, value: float, delta: float, sent: float, target: int
+) -> None:
+    output = {
+        "output_id": "o",
+        "display_name": "O",
+        "volume": {"type": "number", "min": 0, "max": 100, "value": value, "step": step},
+    }
+    plan = plan_relative(output, delta)
+    assert plan.value == sent
+    assert plan.target_percent == target
+
+
+@pytest.mark.parametrize(
+    ("step", "percent", "sent", "target"),
+    [
+        (5, 42.4, 40, 40),
+        (5, 43, 45, 45),
+        (5, 100.4, 100, 100),
+        (1, 25, 25, 25),
+    ],
+)
+def test_plan_absolute_reports_the_snapped_target(step: int, percent: float, sent: float, target: int) -> None:
+    output = {
+        "output_id": "o",
+        "display_name": "O",
+        "volume": {"type": "number", "min": 0, "max": 100, "value": 50, "step": step},
+    }
+    plan = plan_absolute(output, percent)
+    assert plan.value == sent
+    assert plan.target_percent == target
+
+
+def test_plan_relative_on_a_db_scale_reports_the_snapped_target() -> None:
+    output = {
+        "output_id": "o",
+        "display_name": "O",
+        "volume": {"type": "db", "min": -80, "max": 0, "value": -20, "step": 0.5},
+    }
+    plan = plan_relative(output, 5)
+    assert plan.value == 4
+    assert plan.before_percent == 75
+    assert plan.target_percent == 80
+
+
 def test_zone_resolution_by_id_name_and_output() -> None:
     zones = [
         {
