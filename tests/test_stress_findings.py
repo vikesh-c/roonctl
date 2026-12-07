@@ -10,6 +10,9 @@ first socket.
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -22,7 +25,7 @@ from roonctl.discovery import Discovery
 from roonctl.errors import RefusedError
 from roonctl.moo import MooMessage
 from roonctl.schemas import SCHEMAS
-from roonctl.services import call
+from roonctl.services import call, sniff_image_type
 from roonctl.sood import CoreAnnouncement
 from roonctl.tokens import TokenStore
 
@@ -483,3 +486,84 @@ def test_d15_the_skill_has_no_dead_settings_search_example() -> None:
 
 def test_d15_readme_has_no_dead_settings_search_example() -> None:
     assert "settings Search" not in Path("README.md").read_text(encoding="utf-8")
+
+
+def test_the_skill_tells_an_agent_not_to_start_playback() -> None:
+    """The Safety section is the rule an agent reads before it touches a zone."""
+    skill = Path("src/roonctl/data/SKILL.md").read_text(encoding="utf-8")
+    assert "never starts audible playback without the user's explicit request" in skill
+
+
+# -- the failure and format paths the fixes added ----------------------------
+
+IMAGE_BYTES = b"\xff\xd8\xff\xe0fake-jpeg-bytes\xff\xd9"
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        (b"\x89PNG\r\n\x1a\nrest", "image/png"),
+        (IMAGE_BYTES, "image/jpeg"),
+        (b"GIF87arest", "image/gif"),
+        (b"GIF89arest", "image/gif"),
+        (b"BMrest", "image/bmp"),
+        (b"RIFF\x00\x00\x00\x00WEBPrest", "image/webp"),
+        (b"not an image", "application/octet-stream"),
+    ],
+)
+def test_image_types_are_read_from_the_bytes(data: bytes, expected: str) -> None:
+    assert sniff_image_type(data) == expected
+
+
+def test_image_to_stdout_writes_the_bytes_and_warns(
+    tmp_path: Path, live_core: tuple[FakeRoonCore, dict[str, str]]
+) -> None:
+    _core, env = live_core
+    result = subprocess.run(
+        [sys.executable, "-m", "roonctl", "image", "--key", "img-kob", "--image-format", "image/png", "--out", "-"],
+        capture_output=True,
+        env={**os.environ, **env, "NO_COLOR": "1"},
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith(b"\xff\xd8\xff")
+    assert b"image/jpeg" in result.stderr
+
+
+def test_loop_next_refuses_a_mode_it_cannot_advance(live_core: tuple[FakeRoonCore, dict[str, str]]) -> None:
+    core, env = live_core
+    core.zone("zone-living")["settings"]["loop"] = "shuffle"
+    code, _out, err = json_out(["loop", "next", "--zone", "Zone One"], env)
+    assert code == 7, err
+    assert json.loads(err)["error"]["code"] == "loop_next_unsupported"
+
+
+def test_play_all_whose_only_match_is_the_level_action_is_not_playable(
+    stress: tuple[FakeRoonCore, dict[str, str]],
+) -> None:
+    _core, env = stress
+    code, _out, err = json_out(
+        [
+            "play-all",
+            "--zone",
+            "Zone One",
+            "Library",
+            "Stress",
+            "Albums",
+            "Back To Black",
+            "--match-title",
+            "Play Album",
+            "--dry-run",
+        ],
+        env,
+    )
+    assert code == 7, err
+    assert json.loads(err)["error"]["code"] == "not_playable"
+
+
+def test_a_registration_that_keeps_being_replaced_exits_3(tmp_path: Path) -> None:
+    for core, env in _run_core(tmp_path, close_first_registrations=4):
+        code, _out, err = json_out(["zones"], env)
+        assert code == 3
+        assert json.loads(err)["error"]["code"] == "connect_closed"
+        assert core.registration_attempts == 4
