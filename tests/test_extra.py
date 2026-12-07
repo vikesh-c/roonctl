@@ -158,8 +158,10 @@ def test_token_store_remove(tmp_path: Path) -> None:
     store = TokenStore(tmp_path / "tokens.json")
     store.set("a", TOKEN)
     assert store.ids() == ["a"]
-    assert store.remove("a") is True
-    assert store.remove("a") is False
+    removed = store.remove("a")
+    assert removed is True
+    removed_again = store.remove("a")
+    assert removed_again is False
 
 
 def test_match_one_exact_prefix_and_substring() -> None:

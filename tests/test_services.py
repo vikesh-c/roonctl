@@ -24,11 +24,8 @@ from .fake_core import CORE_ID, TOKEN, FakeRoonCore
 def client(tmp_path, core: FakeRoonCore):
     tokens = TokenStore(tmp_path / "tokens.json")
     tokens.set(CORE_ID, TOKEN)
-    roon_client = RoonClient.connect(core.host, core.port, tokens=tokens, timeout=5)
-    try:
+    with RoonClient.connect(core.host, core.port, tokens=tokens, timeout=5) as roon_client:
         yield roon_client
-    finally:
-        roon_client.close()
 
 
 def test_transport_reads_and_controls(client: RoonClient, core: FakeRoonCore) -> None:

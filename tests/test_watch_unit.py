@@ -36,13 +36,10 @@ def _client(core: FakeRoonCore, tmp_path) -> RoonClient:
 
 
 def test_watch_emits_snapshot_event_and_end(core: FakeRoonCore, tmp_path) -> None:
-    client = _client(core, tmp_path)
     events: list[dict] = []
-    try:
+    with _client(core, tmp_path) as client:
         threading.Thread(target=lambda: (time.sleep(0.15), core.emit_zone_change()), daemon=True).start()
         assert watch(client, WatchOptions(zone_query="Zone One", duration=0.6, heartbeat=0.05), events.append) == 0
-    finally:
-        client.close()
     assert events[0]["event"] == "snapshot"
     assert events[0]["zone_id"] == "zone-living"
     assert any(event["event"] == "zone" and event["change"] == "changed" for event in events)
@@ -52,16 +49,13 @@ def test_watch_emits_snapshot_event_and_end(core: FakeRoonCore, tmp_path) -> Non
 
 
 def test_watch_includes_the_queue_snapshot(core: FakeRoonCore, tmp_path) -> None:
-    client = _client(core, tmp_path)
     events: list[dict] = []
-    try:
+    with _client(core, tmp_path) as client:
         watch(
             client,
             WatchOptions(zone_query="Zone One", include_queue=True, duration=0.3, heartbeat=0.05),
             events.append,
         )
-    finally:
-        client.close()
     snapshot = events[0]
     assert snapshot["event"] == "snapshot"
     assert len(snapshot["queue_items"]) == 2
@@ -126,23 +120,16 @@ def test_watch_cli_reports_a_subscriber_handler_failure_as_exit_10(
 
 
 def test_watch_stops_at_max_events(core: FakeRoonCore, tmp_path) -> None:
-    client = _client(core, tmp_path)
     events: list[dict] = []
-    try:
+    with _client(core, tmp_path) as client:
         watch(client, WatchOptions(zone_query="Zone One", duration=5, max_events=1, heartbeat=0.05), events.append)
-    finally:
-        client.close()
     assert [event["event"] for event in events] == ["snapshot", "end"]
     assert events[-1]["reason"] == "max_events"
 
 
 def test_watch_queue_needs_a_zone(core: FakeRoonCore, tmp_path) -> None:
-    client = _client(core, tmp_path)
-    try:
-        with pytest.raises(Exception, match="zone"):
-            watch(client, WatchOptions(include_queue=True, duration=0.1), lambda _event: None)
-    finally:
-        client.close()
+    with _client(core, tmp_path) as client, pytest.raises(Exception, match="zone"):
+        watch(client, WatchOptions(include_queue=True, duration=0.1), lambda _event: None)
 
 
 def test_emit_changed_filters_seek_and_removals() -> None:
@@ -190,10 +177,9 @@ def test_stream_stops_counting_after_a_stop_and_resumes() -> None:
 
 
 def test_handlers_pump_zone_output_and_queue_events(core: FakeRoonCore, tmp_path) -> None:
-    client = _client(core, tmp_path)
     options = WatchOptions(include_queue=True, include_outputs=True)
-    session = WatchSession(client, options, _Stream(options, lambda _event: None))
-    try:
+    with _client(core, tmp_path) as client:
+        session = WatchSession(client, options, _Stream(options, lambda _event: None))
         session.zone_id = "zone-living"
         session._zone_handler(
             SimpleNamespace(
@@ -211,28 +197,22 @@ def test_handlers_pump_zone_output_and_queue_events(core: FakeRoonCore, tmp_path
         assert session.events.get_nowait()["items"] == [{"queue_item_id": 1, "title": "x"}]
         session._queue_handler(SimpleNamespace(name="Subscribed", body={}))
         assert session.events.empty()
-    finally:
-        client.close()
 
 
 def test_handlers_stop_on_an_unsubscribed_message(core: FakeRoonCore, tmp_path) -> None:
-    client = _client(core, tmp_path)
     options = WatchOptions()
     stream = _Stream(options, lambda _event: None)
-    session = WatchSession(client, options, stream)
-    try:
+    with _client(core, tmp_path) as client:
+        session = WatchSession(client, options, stream)
         session._zone_handler(SimpleNamespace(name="Unsubscribed", body={}))
         assert stream.reason == "unsubscribed"
         stream.resume()
         session._output_handler(SimpleNamespace(name="Unsubscribed", body={}))
         assert stream.reason == "unsubscribed"
-    finally:
-        client.close()
 
 
 def test_keepalive_disabled_and_recent_messages_never_fail(core: FakeRoonCore, tmp_path) -> None:
-    client = _client(core, tmp_path)
-    try:
+    with _client(core, tmp_path) as client:
         assert (
             WatchSession(
                 client, WatchOptions(keepalive=0), _Stream(WatchOptions(keepalive=0), lambda _e: None)
@@ -244,15 +224,12 @@ def test_keepalive_disabled_and_recent_messages_never_fail(core: FakeRoonCore, t
         client.conn._last_message_at = time.monotonic()
         assert session._keepalive_failed() is False
         assert session._misses == 0
-    finally:
-        client.close()
 
 
 def test_keepalive_two_missed_pings_mean_connection_lost(core: FakeRoonCore, tmp_path, monkeypatch) -> None:
-    client = _client(core, tmp_path)
     options = WatchOptions(keepalive=0.05, ping_timeout=0.01, max_misses=2)
-    session = WatchSession(client, options, _Stream(options, lambda _event: None))
-    try:
+    with _client(core, tmp_path) as client:
+        session = WatchSession(client, options, _Stream(options, lambda _event: None))
         client.conn._last_message_at = 0.0
         session._last_ping_at = 0.0
 
@@ -263,23 +240,18 @@ def test_keepalive_two_missed_pings_mean_connection_lost(core: FakeRoonCore, tmp
         assert session._keepalive_failed() is False
         session._last_ping_at = 0.0
         assert session._keepalive_failed() is True
-    finally:
-        client.close()
 
 
 def test_keepalive_a_pong_resets_the_miss_count(core: FakeRoonCore, tmp_path, monkeypatch) -> None:
-    client = _client(core, tmp_path)
     options = WatchOptions(keepalive=0.05, ping_timeout=0.01, max_misses=2)
-    session = WatchSession(client, options, _Stream(options, lambda _event: None))
-    try:
+    with _client(core, tmp_path) as client:
+        session = WatchSession(client, options, _Stream(options, lambda _event: None))
         client.conn._last_message_at = 0.0
         session._last_ping_at = 0.0
         session._misses = 1
         monkeypatch.setattr(client.conn, "ping", lambda *, timeout: None)  # noqa: ARG005 - signature match
         assert session._keepalive_failed() is False
         assert session._misses == 0
-    finally:
-        client.close()
 
 
 def test_keepalive_reports_a_closed_socket_at_once(core: FakeRoonCore, tmp_path) -> None:
@@ -294,24 +266,20 @@ def test_keepalive_reports_a_closed_socket_at_once(core: FakeRoonCore, tmp_path)
 
 def test_heartbeat_respects_the_interval(core: FakeRoonCore, tmp_path) -> None:
     seen: list[dict] = []
-    client = _client(core, tmp_path)
     options = WatchOptions(heartbeat=0.0)
     stream = _Stream(options, seen.append)
-    session = WatchSession(client, options, stream)
-    try:
+    with _client(core, tmp_path) as client:
+        session = WatchSession(client, options, stream)
         session._send_heartbeat_if_due()
         assert seen == []
         options = WatchOptions(heartbeat=10.0)
         session = WatchSession(client, options, _Stream(options, seen.append))
         session._send_heartbeat_if_due()
         assert seen == []
-    finally:
-        client.close()
 
 
 def test_tick_uses_the_smallest_of_the_live_timers(core: FakeRoonCore, tmp_path) -> None:
-    client = _client(core, tmp_path)
-    try:
+    with _client(core, tmp_path) as client:
         options = WatchOptions(heartbeat=0.0, keepalive=0.0)
         session = WatchSession(client, options, _Stream(options, lambda _event: None))
         assert session._tick() >= 0.02
@@ -320,45 +288,33 @@ def test_tick_uses_the_smallest_of_the_live_timers(core: FakeRoonCore, tmp_path)
         timed = WatchSession(client, duration, _Stream(duration, lambda _event: None))
         # Deadline arithmetic can overshoot the nominal duration by a clock tick.
         assert timed._tick() <= 0.05 + 1e-6
-    finally:
-        client.close()
 
 
 def test_reconnect_without_a_factory_keeps_the_attempt_count(core: FakeRoonCore, tmp_path) -> None:
-    client = _client(core, tmp_path)
-    try:
+    with _client(core, tmp_path) as client:
         stream = _Stream(WatchOptions(), lambda _event: None)
         assert _reconnect(stream, client, 2, 0.5) == (None, 2)
-    finally:
-        client.close()
 
 
 def test_reconnect_factory_failure_returns_none(core: FakeRoonCore, tmp_path, monkeypatch) -> None:
-    client = _client(core, tmp_path)
-
     def refuse(_budget: float) -> RoonClient:
         raise ConnectError("no route")
 
     monkeypatch.setattr("roonctl.watch.time.sleep", lambda _seconds: None)
-    try:
+    with _client(core, tmp_path) as client:
         stream = _Stream(WatchOptions(reconnect_factory=refuse), lambda _event: None)
         assert _reconnect(stream, client, 2, 0.5) == (None, 2)
-    finally:
-        client.close()
 
 
 def test_reconnect_replaces_and_closes_the_old_client(core: FakeRoonCore, tmp_path, monkeypatch) -> None:
     old = _client(core, tmp_path)
-    new = _client(core, tmp_path)
     monkeypatch.setattr("roonctl.watch.time.sleep", lambda _seconds: None)
-    try:
+    with _client(core, tmp_path) as new:
         stream = _Stream(WatchOptions(reconnect_factory=lambda _budget: new), lambda _event: None)
         replacement, attempts = _reconnect(stream, old, 1, 0.5)
         assert replacement is new
         assert attempts == 1
         assert old.conn.closed
-    finally:
-        new.close()
 
 
 def test_watch_a_failed_reconnect_handshake_ends_with_exit_3(core: FakeRoonCore, tmp_path, monkeypatch) -> None:
@@ -374,9 +330,8 @@ def test_watch_a_failed_reconnect_handshake_ends_with_exit_3(core: FakeRoonCore,
 
     monkeypatch.setattr(WatchSession, "start", flaky_start)
     first = _client(core, tmp_path)
-    replacement = _client(core, tmp_path)
     events: list[dict] = []
-    try:
+    with _client(core, tmp_path) as replacement:
         thread = threading.Thread(target=lambda: (time.sleep(0.2), core.drop_connections()), daemon=True)
         thread.start()
         code = watch(
@@ -391,8 +346,6 @@ def test_watch_a_failed_reconnect_handshake_ends_with_exit_3(core: FakeRoonCore,
             ),
             events.append,
         )
-    finally:
-        replacement.close()
     assert code == 3
     assert events[-1]["event"] == "end"
     assert events[-1]["reason"] == "connection_lost"
@@ -411,24 +364,21 @@ def test_silent_timings_follow_the_options() -> None:
 
 def test_a_lost_link_skips_the_unsubscribe_wait(core: FakeRoonCore, tmp_path) -> None:
     """On a dead link an unsubscribe would block for its reply timeout; don't try."""
-    client = _client(core, tmp_path)
     options = WatchOptions()
-    session = WatchSession(client, options, _Stream(options, lambda _event: None))
     closed: list[bool] = []
 
     class Recorder:
         def close(self) -> None:
             closed.append(True)
 
-    try:
+    with _client(core, tmp_path) as client:
+        session = WatchSession(client, options, _Stream(options, lambda _event: None))
         session._subscriptions.append(Recorder())  # type: ignore[arg-type]
         session.close(lost=True)
         assert closed == []
         session._subscriptions.append(Recorder())  # type: ignore[arg-type]
         session.close()
         assert closed == [True]
-    finally:
-        client.close()
 
 
 def test_watch_reconnects_and_keeps_streaming(core: FakeRoonCore, tmp_path) -> None:

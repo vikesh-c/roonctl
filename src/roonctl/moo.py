@@ -528,11 +528,9 @@ class MooConnection:
         self._send_quietly(encode_complete(message.request_id, "InvalidRequest", error))
 
     def _send_quietly(self, payload: bytes) -> None:
-        try:
-            with self._lock:
-                self._send(payload)
-        except RoonctlError:
-            pass
+        # Best effort: a failed pong or error reply must not escape the reader thread.
+        with contextlib.suppress(RoonctlError), self._lock:
+            self._send(payload)
 
     def _safe_call(self, handler: ContinueHandler, message: MooMessage) -> None:
         try:

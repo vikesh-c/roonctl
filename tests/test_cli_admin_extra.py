@@ -59,6 +59,12 @@ def test_pair_suppresses_a_duplicate_waiting_note(monkeypatch, plain_env: dict[s
     class FakeClient:
         session = SimpleNamespace(display_name="Test Core", to_dict=lambda: {"display_name": "Test Core"})
 
+        def __enter__(self) -> FakeClient:
+            return self
+
+        def __exit__(self, *_exc_info: object) -> None:
+            self.close()
+
         def close(self) -> None:
             pass
 
