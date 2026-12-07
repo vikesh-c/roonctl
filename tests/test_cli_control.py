@@ -661,9 +661,11 @@ def test_play_from_here_position_past_the_end_reports_the_full_queue_size(
 def test_play_from_here_needs_exactly_one_target(paired: dict[str, str], core: FakeRoonCore) -> None:
     code, _out, err = run_cli(["play-from-here", "--zone", "Zone One"], paired)
     assert code == 2
-    assert json.loads(err)["error"]["message"] == "pass a queue_item_id or --position N, not both"
+    message = json.loads(err)["error"]["message"]
+    assert message == "pass a queue_item_id or --position N"
     code, _out, err = run_cli(["play-from-here", "11", "--position", "1", "--zone", "Zone One"], paired)
     assert code == 2
+    assert "not both" in json.loads(err)["error"]["message"]
     assert _calls(core, "play_from_here") == []
 
 

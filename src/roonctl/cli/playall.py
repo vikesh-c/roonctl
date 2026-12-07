@@ -19,10 +19,11 @@ from ..playall import (
     plan_play_all,
     refresh_search_plan,
 )
-from ..resolve import ResolvedZone, fold_name
+from ..resolve import ResolvedZone
 from ..verify import (
     VERIFY_POLL,
     VERIFY_TIMEOUT,
+    fold_track_title,
     play_shows,
     queue_at_least,
     queue_grew,
@@ -65,7 +66,7 @@ def _wait_for_play_now(client: RoonClient, zone: ResolvedZone, first: ItemPlan) 
         if rows is None:
             return "the queue could not be read after Play Now"
         if first.leaf:
-            if len(rows) != 1 or rows[0] != fold_name(first.title):
+            if len(rows) != 1 or rows[0] != fold_track_title(first.title):
                 return "the queue still shows the items Play Now replaced"
             return None
         if len(rows) == last_count:
@@ -95,7 +96,9 @@ def _verify_play_all(client: RoonClient, zone: ResolvedZone, plan: PlayAllPlan, 
     playable = plan.playable
     first = playable[0] if plan.mode == "play-now-then-queue" and playable else None
     appended = [item for item in playable if item is not first]
-    appended_titles = [item.title for item in appended]
+    # Only a leaf puts its own title in the queue; a container (an album) queues its
+    # tracks, so the count is the proof there and the titles would never match.
+    appended_titles = [item.title for item in appended if item.leaf]
     started_at = int(before.get("queue_items_remaining") or 0)
 
     def check(current: Zone, queue: Callable[[], list[str] | None]) -> str | None:

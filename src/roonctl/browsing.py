@@ -61,10 +61,22 @@ def describe_item(item: BrowseItem) -> dict[str, object]:
 
 
 def raise_for_browse_error(result: Mapping[str, object]) -> None:
-    """Turn a browse reply that carries an error message into a ``RefusedError``."""
+    """Turn a browse reply that carries an error message into a ``RefusedError``.
+
+    ``InvalidItemKey`` is the Core saying the key no longer names a row in the live
+    browse session (they are per-session and expire), so the error points the caller
+    at a route that resolves the item again instead of at the Core's health.
+    """
     message = browse_error(result)
-    if message is not None:
-        raise RefusedError(message, code="browse_refused", details={"action": result.get("action")})
+    if message is None:
+        return
+    hint = None
+    if "invaliditemkey" in message.casefold() or "invalid item key" in message.casefold():
+        hint = (
+            "item keys belong to the browse session that produced them and expire with it; "
+            "re-run the browse path, use --search, or pass a path instead of a stored key"
+        )
+    raise RefusedError(message, code="browse_refused", hint=hint, details={"action": result.get("action")})
 
 
 @dataclass
@@ -303,6 +315,9 @@ class PlayOutcome:
     actions: list[str] = field(default_factory=list)
     search_path: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    # True when the item is a leaf (a track): the zone must name it. False when it is a
+    # container (an album, artist, playlist): playback starting is all that is asserted.
+    leaf: bool = False
 
     def to_dict(self) -> dict[str, object]:
         data: dict[str, object] = {
@@ -391,6 +406,12 @@ def play_item(
             executed=not dry_run,
             dry_run=dry_run,
             actions=["(select item)"],
+            leaf=True,
+            warnings=(
+                ["a dry run cannot check an action item_key; the Core validates it only when the item is selected"]
+                if dry_run
+                else []
+            ),
         )
     if dry_run and item_hint is None:
         raise UsageError(
@@ -407,6 +428,10 @@ def play_item(
     raise_for_browse_error(result)
     level = browser.load_all(limit=limit or DEFAULT_PAGE_SIZE)
     title = level.listing.get("title") or ""
+    # A track's own level holds nothing but its actions; an album's still lists the
+    # album's tracks. That is the difference between "the zone must name this item"
+    # and "the zone only has to start playing something from it".
+    leaf = is_action_menu(level.items)
 
     if action_name is not None:
         chosen, actions_level = find_item_action(
@@ -433,6 +458,7 @@ def play_item(
             executed=False,
             dry_run=True,
             actions=action_pool,
+            leaf=leaf,
         )
 
     selected = service.browse(
@@ -448,6 +474,7 @@ def play_item(
         executed=True,
         dry_run=False,
         actions=action_pool,
+        leaf=leaf,
     )
 
 
@@ -512,6 +539,7 @@ def run_action(
     raise_for_browse_error(result)
     level = browser.load_all(limit=DEFAULT_PAGE_SIZE)
     title = level.listing.get("title") or ""
+    leaf = is_action_menu(level.items)
     action_hint = "run `roonctl browse` on the item to see its available actions"
     chosen, level = find_item_action(browser, level, action_name, hint=action_hint)
     if chosen.get("hint") != "action":
@@ -534,6 +562,7 @@ def run_action(
         executed=not dry_run,
         dry_run=dry_run,
         actions=[_title(item) for item in _action_candidates(level.items)],
+        leaf=leaf,
     )
 
 
@@ -1027,7 +1056,14 @@ def execute_search_plan(
         actions=plan.available,
         search_path=plan.path,
         warnings=list(plan.warnings),
+        leaf=plan.leaf,
     )
+
+
+AMBIGUOUS_ITEM_HINT = (
+    "add --match-subtitle TEXT to pick by its artist line, or replace the title with "
+    "--match-title TEXT and add --index N to pick its zero-based position among the matches"
+)
 
 
 def find_item(
@@ -1060,14 +1096,23 @@ def find_item(
     else:  # pragma: no cover - guarded above
         descend = ()
         name = None
-    for element in descend:
+    for position, element in enumerate(descend):
+        # With --index the whole path is a container path, so the last element is
+        # matched against the level rather than selected: a title shared by two rows
+        # cannot be descended into, and the fix is a match filter plus the index.
+        last = position == len(descend) - 1
+        hint = (
+            AMBIGUOUS_ITEM_HINT
+            if last and selector.index is not None
+            else "run `roonctl browse` to see the current level"
+        )
         item, _matched = match_one(
             element,
             level.items,
             key=lambda entry: entry.get("title", ""),
             kind="item",
             describe=describe_item,
-            hint="run `roonctl browse` to see the current level",
+            hint=hint,
         )
         level = browser.enter(item, complete=True)
     return selector.select(
@@ -1075,8 +1120,7 @@ def find_item(
         name=name,
         kind="item",
         describe=describe_item,
-        hint="add --match-subtitle TEXT to pick by its artist line, or replace the title with --match-title TEXT "
-        "and add --index N to pick its zero-based position among the matches",
+        hint=AMBIGUOUS_ITEM_HINT,
         context={"path": list(path)},
         warnings=warnings,
     )

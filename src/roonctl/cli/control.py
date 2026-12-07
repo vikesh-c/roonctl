@@ -57,6 +57,10 @@ SEARCH_TYPE_HELP = "Search within Albums, Artists, Tracks or Playlists."
 SEARCH_VERIFY_TIMEOUT = VERIFY_TIMEOUT
 SEARCH_VERIFY_POLL = VERIFY_POLL
 QUEUE_ACTIONS = {"queue", "add next"}
+# Roon's change_settings takes ``loop: "next"`` to mean "advance one step", and the
+# zone never reports a ``next`` mode. roonctl resolves the step itself so it can name
+# and verify the mode it set; this is the order Roon 2.75 advances in.
+NEXT_LOOP = {"disabled": "loop", "loop": "loop_one", "loop_one": "disabled"}
 
 
 def _connected(state: State) -> tuple[RoonClient, ResolvedZone, list[Output]]:
@@ -138,19 +142,23 @@ def _selector(
     return ItemSelector(item_filter=item_filter, index=index)
 
 
-def _verify_search_effect(
+def _verify_action_effect(
     client: RoonClient,
     zone: ResolvedZone,
-    plan: SearchPlan,
+    *,
+    action: str,
+    item_title: str,
+    leaf: bool,
     before: Zone,
 ) -> None:
-    """Fail unless the Core's zone shows the effect the plan promised.
+    """Fail unless the Core's zone shows the effect the action promised.
 
-    The search list is shared and an item key only names a row in a session, so the
-    selected action is not proof by itself: the zone is. Radio has no fixed first
-    track, so it only has to start.
+    Every route that resolved an item (a search plan or a browse path/item key) ends
+    here: the selected action is not proof by itself, so the zone is read back. A play
+    must name the item when the item is a leaf, a queue action must grow the queue, and
+    radio only has to start. An action this command does not model has nothing to
+    assert.
     """
-    action = str(plan.action.get("title") or "")
     folded = fold_name(action)
     started_at = int(before.get("queue_items_remaining") or 0)
 
@@ -159,11 +167,11 @@ def _verify_search_effect(
             missing = queue_grew(current, before_remaining=started_at, minimum=1)
             if missing is not None:
                 return missing
-            return queue_holds(queue(), [plan.item_title]) if plan.leaf else None
+            return queue_holds(queue(), [item_title]) if leaf else None
         if "radio" in folded:
-            return play_shows(current, title=plan.item_title, leaf=False)
+            return play_shows(current, title=item_title, leaf=False)
         if folded.startswith("play"):
-            return play_shows(current, title=plan.item_title, leaf=plan.leaf)
+            return play_shows(current, title=item_title, leaf=leaf)
         return None  # an action this command does not model; nothing to assert
 
     wait_for_effect(
@@ -171,9 +179,27 @@ def _verify_search_effect(
         zone,
         check,
         action=action,
-        planned=[plan.item_title],
+        planned=[item_title],
         timeout=SEARCH_VERIFY_TIMEOUT,
         poll=SEARCH_VERIFY_POLL,
+    )
+
+
+def _verify_search_effect(
+    client: RoonClient,
+    zone: ResolvedZone,
+    plan: SearchPlan,
+    before: Zone,
+) -> None:
+    """Fail unless the Core's zone shows the effect the plan promised."""
+    action = str(plan.action.get("title") or "")
+    _verify_action_effect(
+        client,
+        zone,
+        action=action,
+        item_title=plan.item_title,
+        leaf=plan.leaf,
+        before=before,
     )
 
 
@@ -272,6 +298,7 @@ def play(
     else:
         warnings: list[str] = []
         key, hint, hierarchy = _resolve_item(state, client, zone, path, item_key, selector, warnings)
+        before = zone_now(client, zone.zone_id)
         outcome = play_item(
             client.browse,
             key,
@@ -282,6 +309,15 @@ def play(
             hierarchy=hierarchy,
         )
         outcome.warnings.extend(warnings)
+        if not state.dry_run:
+            _verify_action_effect(
+                client,
+                zone,
+                action=outcome.action,
+                item_title=outcome.item_title,
+                leaf=outcome.leaf,
+                before=before,
+            )
     _play_outcome(state, zone, outcome)
 
 
@@ -330,6 +366,7 @@ def play_radio(
     else:
         warnings: list[str] = []
         key, hint, hierarchy = _resolve_item(state, client, zone, path, item_key, selector, warnings)
+        before = zone_now(client, zone.zone_id)
         outcome = play_item(
             client.browse,
             key,
@@ -340,6 +377,15 @@ def play_radio(
             hierarchy=hierarchy,
         )
         outcome.warnings.extend(warnings)
+        if not state.dry_run:
+            _verify_action_effect(
+                client,
+                zone,
+                action=outcome.action,
+                item_title=outcome.item_title,
+                leaf=outcome.leaf,
+                before=before,
+            )
     _play_outcome(state, zone, outcome)
 
 
@@ -388,10 +434,20 @@ def action(
     else:
         warnings: list[str] = []
         key, _hint, hierarchy = _resolve_item(state, client, zone, path, item_key, selector, warnings)
+        before = zone_now(client, zone.zone_id)
         outcome = run_action(
             client.browse, key, action_name, zone_or_output_id=zone.zone_id, dry_run=state.dry_run, hierarchy=hierarchy
         )
         outcome.warnings.extend(warnings)
+        if not state.dry_run:
+            _verify_action_effect(
+                client,
+                zone,
+                action=outcome.action,
+                item_title=outcome.item_title,
+                leaf=outcome.leaf,
+                before=before,
+            )
     _play_outcome(state, zone, outcome)
 
 
@@ -400,15 +456,44 @@ def action(
 @click.option("--by", "by_seconds", type=float, default=None, help="Relative seek in seconds.")
 @click.pass_obj
 def seek(state: State, to_seconds: float | None, by_seconds: float | None) -> None:
-    """Seek within the current track, absolutely or relatively."""
+    """Seek within the current track, absolutely or relatively.
+
+    Roon accepts any number here and reacts to an out-of-range target by skipping the
+    track (a target past the end) or silently clamping to zero (a negative one), so the
+    bounds are enforced before the request is sent rather than after.
+    """
     if (to_seconds is None) == (by_seconds is None):
-        raise UsageError("pass exactly one of --to or --by")
+        raise UsageError(
+            "pass exactly one of --to or --by",
+            hint="--to 90 seeks to 1:30; --by -10 rewinds ten seconds",
+        )
     client, zone, _outputs = _connected(state)
+    track = zone.zone.get("now_playing") or {}
+    length = track.get("length")
+    if not isinstance(length, (int, float)) or isinstance(length, bool) or length <= 0:
+        raise UsageError(
+            "the zone has no current track to seek in",
+            hint="`roonctl now --zone NAME` shows the current track and its length",
+        )
+    raw_position = track.get("seek_position")
+    if isinstance(raw_position, (int, float)) and not isinstance(raw_position, bool):
+        position = float(raw_position)
+    else:
+        position = 0.0
     how = "absolute" if to_seconds is not None else "relative"
-    value = to_seconds if to_seconds is not None else by_seconds
-    payload = action_payload("seek", state, zone, seconds=value, how=how)
+    value = float(to_seconds if to_seconds is not None else by_seconds or 0.0)
+    target = value if to_seconds is not None else position + value
+    if target < 0 or target > float(length):
+        raise UsageError(
+            f"{'--to' if to_seconds is not None else '--by'} lands at {target:g}s, "
+            f"outside the track (0 to {float(length):g}s)",
+            hint="seek within the track; Roon would skip the track instead of seeking",
+        )
+    payload = action_payload(
+        "seek", state, zone, seconds=value, how=how, target_seconds=target, track_length=float(length)
+    )
     if not _maybe_emit_dry(state, payload):
-        client.transport.seek(zone.zone_id, how, float(value or 0.0))
+        client.transport.seek(zone.zone_id, how, value)
         emit(state, payload)
 
 
@@ -437,15 +522,41 @@ def shuffle(state: State, value: str | None) -> None:
 @click.argument("value", required=False, type=click.Choice(["disabled", "loop", "loop_one", "next"]))
 @click.pass_obj
 def loop(state: State, value: str | None) -> None:
-    """Show or set the loop mode (disabled, loop, loop_one, next)."""
+    """Show or set the loop mode (disabled, loop, loop_one; next advances one step).
+
+    Roon reports only disabled, loop and loop_one. Its own ``next`` value means
+    "cycle to the next mode" rather than a mode to set, so roonctl resolves the step
+    itself and then verifies the mode the zone actually reached.
+    """
     client, zone, _outputs = _connected(state)
     current = (zone.zone.get("settings") or {}).get("loop")
     if value is None:
         emit(state, action_payload("loop", state, zone, loop=current), lambda _d: f"loop {current or 'disabled'}")
         return
-    payload = action_payload("loop", state, zone, loop=value, before=current)
+    target = NEXT_LOOP.get(str(current or "")) if value == "next" else value
+    if target is None:
+        raise UnsupportedError(
+            f"the zone reports loop mode {current!r}, so 'next' has no mode to advance to",
+            code="loop_next_unsupported",
+            hint="pass loop, loop_one or disabled explicitly",
+        )
+    target_field: dict[str, object] = {"loop": target, "before": current}
+    if value == "next":
+        target_field["requested"] = "next"
+    payload = action_payload("loop", state, zone, **target_field)
     if not _maybe_emit_dry(state, payload):
-        client.transport.change_settings(zone.zone_id, {"loop": value})
+        client.transport.change_settings(zone.zone_id, {"loop": target})
+        wait_for_effect(
+            client,
+            zone,
+            lambda fresh, _lines: (
+                None
+                if str((fresh.get("settings") or {}).get("loop")) == target
+                else f"the zone reports loop {(fresh.get('settings') or {}).get('loop')!r}"
+            ),
+            action=f"loop {target}",
+            planned=[target],
+        )
         emit(state, payload)
 
 
@@ -832,10 +943,15 @@ def play_from_here(state: State, queue_item_id: int | None, position: int | None
     Roon does not acknowledge `play_from_here`; the command verifies the now-playing
     item itself and refuses to report a jump the zone never made.
     """
-    if (queue_item_id is None) == (position is None):
+    if queue_item_id is None and position is None:
+        raise UsageError(
+            "pass a queue_item_id or --position N",
+            hint="`roonctl queue` lists the queue_item_id values; --position is 1-based",
+        )
+    if queue_item_id is not None and position is not None:
         raise UsageError(
             "pass a queue_item_id or --position N, not both",
-            hint="`roonctl queue` lists the queue_item_id values; --position is 1-based",
+            hint="the id names one row outright; --position counts from the top of the queue",
         )
     client, zone, _outputs = _connected(state)
     resolved, title = _play_from_here_target(client, zone, queue_item_id, position)
@@ -870,9 +986,23 @@ def play_from_here(state: State, queue_item_id: int | None, position: int | None
 @click.command(name="pause-all")
 @click.pass_obj
 def pause_all(state: State) -> None:
-    """Pause every zone."""
+    """Pause every zone.
+
+    The Core pauses every zone in one request, so the dry-run plan names the zones it
+    covers; a --zone or profile zone cannot narrow it and is reported as ignored.
+    """
     client = state.client()
-    payload = {"command": "pause-all", "dry_run": state.dry_run, "target": {}}
+    zones = client.zones()
+    target: dict[str, object] = {
+        "scope": "all",
+        "zones": [
+            {"zone_id": zone.get("zone_id"), "display_name": zone.get("display_name"), "state": zone.get("state")}
+            for zone in zones
+        ],
+    }
+    payload: dict[str, object] = {"command": "pause-all", "dry_run": state.dry_run, "target": target}
+    if state.zone_query:
+        payload["warnings"] = [f"pause-all pauses every zone; --zone {state.zone_query!r} does not narrow it"]
     if not _maybe_emit_dry(state, payload):
         client.transport.pause_all()
         emit(state, payload)

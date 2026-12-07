@@ -131,9 +131,11 @@ class State:
         except UsageError as exc:
             if exc.code != "core_required":
                 raise
-            # First run with no Core configured: find one, remember it, use it.
+            # First run with no Core configured: find one, remember it, use it. A dry
+            # run resolves the same Core but writes nothing, so a preview can never
+            # create config.toml behind the caller's back.
             core, self.settings, self.discovery = discovery.auto_configure(
-                self.settings, timeout=min(self.timeout, 2.0)
+                self.settings, timeout=min(self.timeout, 2.0), save_it=not self.dry_run
             )
             if self.verbose:
                 click.echo(f"roonctl: discovered {core.name} at {core.host}:{core.port}", err=True)

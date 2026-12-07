@@ -618,12 +618,15 @@ def core_config_for(announcement: CoreAnnouncement) -> CoreConfig:
     )
 
 
-def auto_configure(settings: Settings, *, timeout: float = UDP_WAIT) -> tuple[CoreConfig, Settings, Discovery]:
+def auto_configure(
+    settings: Settings, *, timeout: float = UDP_WAIT, save_it: bool = True
+) -> tuple[CoreConfig, Settings, Discovery]:
     """First-run path: discover, then use the only Core found or report the choice.
 
-    Writes the chosen Core to the config so later commands do not scan again. Raises
-    ``core_not_found`` when nothing answers and ``several_cores`` when more than one
-    does; neither writes anything.
+    Writes the chosen Core to the config so later commands do not scan again, unless
+    ``save_it`` is false: a dry run resolves the Core it would use without touching
+    ``config.toml``. Raises ``core_not_found`` when nothing answers and
+    ``several_cores`` when more than one does; neither writes anything.
     """
     report = probe(timeout)
     if not report.cores:
@@ -645,7 +648,8 @@ def auto_configure(settings: Settings, *, timeout: float = UDP_WAIT) -> tuple[Co
         )
     core = core_config_for(report.cores[0])
     updated = replace(replace_core(settings, core), default_core=core.name)
-    save(updated)
+    if save_it:
+        save(updated)
     return core, updated, report
 
 

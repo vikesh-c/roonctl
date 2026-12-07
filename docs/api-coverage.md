@@ -58,7 +58,7 @@ only, so their absence is not a coverage gap.
 | `ungroup_outputs` | `output_ids` | `ungroup` |
 | `transfer_zone` | `from_zone_or_output_id`, `to_zone_or_output_id` | `transfer` |
 | `change_settings` | `shuffle` | `shuffle on|off|toggle` |
-| `change_settings` | `loop` (`loop`, `loop_one`, `disabled`, `next`) | `loop loop|loop_one|disabled|next` |
+| `change_settings` | `loop` (`loop`, `loop_one`, `disabled`, `next` = advance one mode) | `loop loop|loop_one|disabled|next` |
 | `change_settings` | `auto_radio` | `auto-radio on|off|toggle` |
 | `play_from_here` | `zone_or_output_id`, `queue_item_id` | `play-from-here` (no acknowledgement; see limits) |
 | `subscribe_zones` | — | `watch` (and the snapshot of every command via `zones`) |
@@ -71,8 +71,10 @@ output command accepts a name, prefix or id and reports ambiguity instead of gue
 
 The zone object's capability flags (`is_previous_allowed`, `is_next_allowed`,
 `is_pause_allowed`, `is_play_allowed`, `is_seek_allowed`) are passed through unchanged
-by `zones --json`, so an agent can check before calling. `settings.loop = next` is
-accepted and reported. `volume.type = incremental` is reported and `volume --set` fails
+by `zones --json`, so an agent can check before calling. Roon reports `loop` as
+`disabled`, `loop` or `loop_one`; its `next` value advances one mode rather than naming
+one, so `roonctl loop next` resolves the following mode and verifies the zone reached
+it. `volume.type = incremental` is reported and `volume --set` fails
 with a hint to use `--step`, which maps to `relative_step`.
 
 ## Browse (`com.roonlabs.browse:1`)

@@ -11,6 +11,7 @@ assertions, so neither can report success for an action the zone never took.
 from __future__ import annotations
 
 import contextlib
+import re
 import time
 from collections.abc import Callable, Sequence
 
@@ -26,6 +27,11 @@ from .resolve import ResolvedZone, fold_name, resolve_zone
 VERIFY_TIMEOUT = 5.0
 VERIFY_POLL = 0.15
 QUEUE_WINDOW = 200
+
+# Roon titles an album's browse rows with their track number ("1. Rehab") while the
+# zone and queue lines hold the bare title ("Rehab"). Only a digits-then-dot prefix is
+# folded, so a real title that merely starts with a number ("1999") is left alone.
+TRACK_NUMBER_PREFIX = re.compile(r"^\s*\d+\.\s+")
 
 # A queue subscription reports rows from the now-playing row forward, and Roon's
 # ``subscribe_queue`` has no offset: the only way to see past the returned window is
@@ -131,7 +137,7 @@ class QueueReader:
         for item in self._items:
             three = item.get("three_line")
             line1 = three.get("line1") if three else None
-            lines.append(fold_name(str(line1 or "")))
+            lines.append(fold_track_title(str(line1 or "")))
         return lines
 
     def close(self) -> None:
@@ -141,8 +147,18 @@ class QueueReader:
             self._subscription.close()
 
 
+def fold_track_title(title: str) -> str:
+    """A browse title or zone line folded for comparison, without a track number.
+
+    Roon prefixes an album's track rows with the track number ("1. Rehab") but shows
+    the bare title in the zone's now-playing line and the queue, so both sides are
+    folded the same way before they are compared.
+    """
+    return fold_name(TRACK_NUMBER_PREFIX.sub("", title))
+
+
 def _line1(zone: Zone) -> str:
-    return fold_name(str(((zone.get("now_playing") or {}).get("three_line") or {}).get("line1") or ""))
+    return fold_track_title(str(((zone.get("now_playing") or {}).get("three_line") or {}).get("line1") or ""))
 
 
 def play_shows(zone: Zone, *, title: str, leaf: bool) -> str | None:
@@ -154,7 +170,7 @@ def play_shows(zone: Zone, *, title: str, leaf: bool) -> str | None:
     line1 = _line1(zone)
     state = str(zone.get("state") or "")
     if leaf:
-        return None if fold_name(title) == line1 else f"the zone is not playing {title!r}"
+        return None if fold_track_title(title) == line1 else f"the zone is not playing {title!r}"
     return None if state == "playing" or line1 else "the zone has not started playing"
 
 
@@ -188,7 +204,7 @@ def queue_holds(lines: Sequence[str] | None, titles: Sequence[str]) -> str | Non
     if lines is None or len(lines) >= QUEUE_WINDOW:
         return None
     for title in titles:
-        folded = fold_name(title)
+        folded = fold_track_title(title)
         if folded not in lines:
             return title
     return None

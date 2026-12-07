@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from .errors import ProtocolError, RefusedError, UnsupportedError
+from .errors import ExitCode, ProtocolError, RefusedError, RoonctlError, RoonTimeout, UnsupportedError
 from .models import (
     BrowseItem,
     BrowseList,
@@ -32,6 +32,14 @@ IMAGE = "com.roonlabs.image:1"
 REGISTRY = "com.roonlabs.registry:1"
 PING = "com.roonlabs.ping:1"
 
+# Status names a Core returns instead of Success that have an obvious next step.
+REFUSAL_HINTS = {
+    "InvalidItemKey": (
+        "item keys belong to the browse session that produced them and expire with it; "
+        "re-run the browse path, use --search, or pass a path instead of a stored key"
+    ),
+}
+
 
 def call(
     conn: MooConnection,
@@ -46,6 +54,7 @@ def call(
         raise RefusedError(
             f"{name} was refused by the Core: {message.name}",
             code="core_refused",
+            hint=REFUSAL_HINTS.get(message.name),
             details={"request": name, "response": message.name, "body": message.body},
         )
     return message.body
@@ -213,6 +222,28 @@ def list_of(result: Mapping[str, object]) -> BrowseList:
     return parse_list(result)
 
 
+# The formats Roon returns, identified by their own bytes. ``format`` is a request:
+# Roon 2.75 answers a PNG request with the original JPEG unchanged, so the reply's
+# media type has to be sniffed, never assumed from the argument.
+IMAGE_SIGNATURES: tuple[tuple[bytes, str], ...] = (
+    (b"\x89PNG\r\n\x1a\n", "image/png"),
+    (b"\xff\xd8\xff", "image/jpeg"),
+    (b"GIF87a", "image/gif"),
+    (b"GIF89a", "image/gif"),
+    (b"BM", "image/bmp"),
+)
+
+
+def sniff_image_type(data: bytes) -> str:
+    """The media type of an image reply, read from its first bytes."""
+    for signature, media_type in IMAGE_SIGNATURES:
+        if data.startswith(signature):
+            return media_type
+    if len(data) > 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return "application/octet-stream"
+
+
 class ImageService:
     def __init__(self, conn: MooConnection, timeout: float) -> None:
         self._conn = conn
@@ -243,7 +274,22 @@ class ImageService:
         body: dict[str, object] = {"image_key": image_key, "format": image_format}
         if width is not None and height is not None:
             body.update({"width": width, "height": height, "scale": scale or "fit"})
-        raw = call(self._conn, f"{IMAGE}/get_image", body, timeout=self._timeout)
+        try:
+            raw = call(self._conn, f"{IMAGE}/get_image", body, timeout=self._timeout)
+        except RoonTimeout as exc:
+            # Roon answers an unknown image_key with silence, not an error, so the
+            # generic "check the Core" timeout hint would send a caller to the wrong
+            # place: name the key and the likely cause instead.
+            raise RoonctlError(
+                "image_unavailable",
+                f"the Core did not answer for image key {image_key!r} within {self._timeout:g}s",
+                ExitCode.TIMEOUT,
+                hint=(
+                    "the key may be unknown, expired or from another Core; "
+                    "`roonctl art --zone NAME` fetches the current track's artwork"
+                ),
+                details={"image_key": image_key, "timeout_seconds": self._timeout},
+            ) from exc
         if isinstance(raw, bytes):
             return raw
         raise ProtocolError("image service returned JSON where image bytes were expected")
@@ -263,4 +309,5 @@ __all__ = [
     "call",
     "list_of",
     "require_str",
+    "sniff_image_type",
 ]

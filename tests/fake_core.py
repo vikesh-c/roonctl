@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import re
 import threading
 from dataclasses import dataclass, field
 from typing import Any
@@ -24,6 +25,15 @@ CORE_NAME = "Test Core"
 CORE_VERSION = "2.75 (test)"
 TOKEN = "test-token-do-not-print"
 IMAGE_BYTES = b"\xff\xd8\xff\xe0fake-jpeg-bytes\xff\xd9"
+
+
+def zone_title(title: str) -> str:
+    """The title Roon shows in a zone or queue: a track's, without its browse number.
+
+    Album track rows are titled "1. Rehab" in a browse list while the zone and queue
+    carry "Rehab", which is what a client has to compare against.
+    """
+    return re.sub(r"^\s*\d+\.\s+", "", title)
 
 
 def parse_frame(raw: bytes) -> MooMessage:
@@ -665,6 +675,17 @@ class FakeRoonCore:
     host: str = "127.0.0.1"
     port: int = 0
     search_sequences: dict[str, list[list[dict[str, Any]]]] = field(default_factory=dict)
+    # Extra rows under Library, for tests that need a level shape no shared tree has.
+    extra_library: list[dict[str, Any]] = field(default_factory=list)
+    # Registrations to drop by closing the socket, as the Core does to the older of two
+    # processes sharing an extension id; the client is expected to retry.
+    close_first_registrations: int = 0
+    registration_attempts: int = 0
+    # Answer get_image with nothing at all, as Roon does for an unknown image key.
+    silent_images: bool = False
+    # Accept browse play/queue actions but leave the zone untouched, as a Core that
+    # dropped the action does.
+    ignore_browse_play: bool = False
 
     def __post_init__(self) -> None:
         self._tasks: set[asyncio.Task[None]] = set()
@@ -766,7 +787,7 @@ class FakeRoonCore:
                 )
             ]
         if name == "com.roonlabs.registry:1/register":
-            return self._register(request_id, body)
+            return self._registration(connection, request_id, body)
         if name == "com.roonlabs.transport:2/get_zones":
             self._apply_pending_play_now()
             return [encode_complete(request_id, "Success", {"zones": copy.deepcopy(self.zones)})]
@@ -798,8 +819,7 @@ class FakeRoonCore:
             )
             return [encode_complete(request_id, "Subscribed", {"outputs": self._outputs()})]
         if name == "com.roonlabs.image:1/get_image":
-            self.calls.append(("get_image", body))
-            return [encode_complete_bytes(request_id, IMAGE_BYTES, "image/jpeg")]
+            return self._image(request_id, body)
         if name == "com.roonlabs.browse:1/browse":
             return self._browse(connection, request_id, body)
         if name == "com.roonlabs.browse:1/load":
@@ -819,6 +839,25 @@ class FakeRoonCore:
             return [encode_complete(request_id, "Success", {"ok": True})]
         self.unknown_requests.append(name)
         return [encode_complete(request_id, "InvalidRequest", {"error": f"unknown request {name}"})]
+
+    def _image(self, request_id: int, body: dict[str, Any]) -> list[bytes]:
+        """Answer a get_image request, or stay silent as Roon does for an unknown key."""
+        self.calls.append(("get_image", body))
+        if self.silent_images:
+            return []
+        return [encode_complete_bytes(request_id, IMAGE_BYTES, "image/jpeg")]
+
+    def _registration(self, connection: ServerConnection, request_id: int, body: dict[str, Any]) -> list[bytes]:
+        """Register, or close the socket as the Core does to the older registration."""
+        self.registration_attempts += 1
+        if self.close_first_registrations > 0:
+            self.close_first_registrations -= 1
+            if self._loop is not None:
+                task = asyncio.create_task(connection.close(code=1001, reason="registration replaced"))
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
+            return []
+        return self._register(request_id, body)
 
     def _register(self, request_id: int, body: dict[str, Any]) -> list[bytes]:
         """Mirror Roon 2.x: registration is answered with CONTINUE, never COMPLETE."""
@@ -923,7 +962,14 @@ class FakeRoonCore:
             return
         settings = self.zone(str(zone_id)).setdefault("settings", {})
         for key in ("shuffle", "loop", "auto_radio"):
-            if key in body:
+            if key not in body:
+                continue
+            if key == "loop" and body[key] == "next":
+                # Roon 2.75 reads "next" as "advance one mode", not as a mode to set,
+                # and never reports a ``next`` state.
+                cycle = {"disabled": "loop", "loop": "loop_one", "loop_one": "disabled"}
+                settings[key] = cycle.get(str(settings.get(key) or "disabled"), "loop")
+            else:
                 settings[key] = body[key]
 
     def _apply_seek(self, body: dict[str, Any]) -> None:
@@ -1027,19 +1073,25 @@ class FakeRoonCore:
             {"action": "list", "list": {"title": title, "count": len(level), "level": level_number}},
         )
 
+    def roots(self) -> dict[str, list[dict[str, Any]]]:
+        """The browse roots, with any per-test Library rows appended."""
+        roots = hierarchy_roots()
+        if self.extra_library:
+            library = roots["browse"][0]
+            library["children"] = [*library["children"], *copy.deepcopy(self.extra_library)]
+        return roots
+
     def _browse(self, connection: ServerConnection, request_id: int, body: dict[str, Any]) -> list[bytes]:
         hierarchy = str(body.get("hierarchy") or "browse")
         # The real Core refuses an unknown hierarchy instead of falling back.
-        if hierarchy not in hierarchy_roots():
+        if hierarchy not in self.roots():
             return [encode_complete(request_id, "InvalidHierarchy", None)]
         stack = self._stack(connection)
         if body.get("input"):
             text = str(body["input"])
             if body.get("item_key"):
                 key = str(body["item_key"])
-                target = self._find(key, stack[-1].nodes) or self._find(
-                    key, hierarchy_roots().get(hierarchy, browse_tree())
-                )
+                target = self._find(key, stack[-1].nodes) or self._find(key, self.roots().get(hierarchy, browse_tree()))
                 if target is None:
                     return [
                         encode_complete(
@@ -1055,7 +1107,7 @@ class FakeRoonCore:
             stack[:] = [_Level(f"Search: {text}", root)]
             return [self._list_reply(request_id, root, f"Search: {text}", level_number=1)]
         if body.get("pop_all"):
-            root = hierarchy_roots().get(hierarchy, browse_tree())
+            root = self.roots().get(hierarchy, browse_tree())
             stack[:] = [_Level(hierarchy.title(), root)]
             return [self._list_reply(request_id, root, hierarchy.title(), level_number=0)]
         if body.get("pop_levels"):
@@ -1068,9 +1120,7 @@ class FakeRoonCore:
             key = str(body["item_key"])
             # Roon resolves item keys against the live stack; the root fallback keeps
             # --item-key usable for a key the caller read on an earlier connection.
-            target = self._find(key, stack[-1].nodes) or self._find(
-                key, hierarchy_roots().get(hierarchy, browse_tree())
-            )
+            target = self._find(key, stack[-1].nodes) or self._find(key, self.roots().get(hierarchy, browse_tree()))
             if target is None:
                 return [
                     encode_complete(
@@ -1104,7 +1154,7 @@ class FakeRoonCore:
                     },
                 )
             ]
-        root = hierarchy_roots().get(hierarchy, browse_tree())
+        root = self.roots().get(hierarchy, browse_tree())
         stack[:] = [_Level(hierarchy.title(), root)]
         return [self._list_reply(request_id, root, hierarchy.title(), level_number=0)]
 
@@ -1149,8 +1199,11 @@ class FakeRoonCore:
         if zone is None:
             return
         folded = action.casefold()
-        title = str(item.get("title") or "")
+        title = zone_title(str(item.get("title") or ""))
         subtitle = str(item.get("subtitle") or "")
+        starts_playback = folded.startswith("play") or "radio" in folded or folded in {"queue", "add next"}
+        if self.ignore_browse_play and starts_playback:
+            return
         if self.defer_play_now and folded == "play now":
             self.pending_play_now = {"zone_id": zone_id, "title": title, "subtitle": subtitle}
             return
