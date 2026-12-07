@@ -10,6 +10,7 @@ the token. Roon never sends a ``COMPLETE`` for registration, so the client treat
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
@@ -32,6 +33,13 @@ PROVIDED_SERVICES = ("com.roonlabs.ping:1",)
 # Roon answers registry:1/register with CONTINUE Registered, never a COMPLETE, so
 # these names end the registration request whichever verb carries them.
 REGISTER_RESULTS = frozenset({"Registered", "Unauthorized", "InvalidToken", "InvalidRequest"})
+
+# Roon allows one live registration per extension id, so two processes take turns
+# closing each other's socket. The loser of that race re-registers instead of failing:
+# a fresh registration replaces the other side, and the documented consequence is that
+# a live ``watch`` is the stream that gets replaced.
+REGISTER_ATTEMPTS = 4
+REGISTER_RETRY_DELAY = 0.25
 
 WaitingHandler = Callable[[MooMessage], None]
 
@@ -196,16 +204,53 @@ class RoonClient:
         deadline: float | None = None,
         expected_core_id: str | None = None,
     ) -> RoonClient:
-        """Register with the Core. Raises AuthError when a token is required.
+        """Register with the Core, retrying when another process takes the socket.
 
-        ``deadline`` is an absolute monotonic time for the whole handshake; the watch
-        reconnect path passes one so a silent Core cannot stall it past the liveness
-        window. The caller clears it once the session has its snapshot.
-
-        ``expected_core_id`` pins the Core identity: when a client is reconnecting after
-        a discovery reply moved the address, the host must report the same core id
-        before a stored token is looked up, so nothing is sent to an impostor.
+        Roon keeps one live registration per extension id: a second process's
+        registration closes the first socket, and a process that reconnects can close
+        the second. The handshake is therefore retried on ``connect_closed`` so the
+        command that was asked for wins instead of reporting a dead connection; a
+        ``watch`` it displaces reports ``connection_lost`` and reconnects, which is the
+        documented limit. Auth and protocol failures are never retried.
         """
+        attempt = 0
+        while True:
+            try:
+                return cls._connect_once(
+                    host,
+                    port,
+                    tokens=tokens,
+                    timeout=timeout,
+                    register_timeout=register_timeout,
+                    on_waiting=on_waiting,
+                    allow_pairing=allow_pairing,
+                    deadline=deadline,
+                    expected_core_id=expected_core_id,
+                )
+            except ConnectError as exc:
+                attempt += 1
+                if exc.code != "connect_closed" or attempt >= REGISTER_ATTEMPTS:
+                    raise
+                delay = min(REGISTER_RETRY_DELAY * (2 ** (attempt - 1)), 1.0)
+                if deadline is not None and time.monotonic() + delay >= deadline:
+                    raise
+                time.sleep(delay)
+
+    @classmethod
+    def _connect_once(
+        cls,
+        host: str,
+        port: int,
+        *,
+        tokens: TokenStore | None = None,
+        timeout: float = 10.0,
+        register_timeout: float | None = None,
+        on_waiting: WaitingHandler | None = None,
+        allow_pairing: bool = False,
+        deadline: float | None = None,
+        expected_core_id: str | None = None,
+    ) -> RoonClient:
+        """One registration attempt: connect, read the info, register."""
         conn = MooConnection(core_url(host, port), connect_timeout=min(timeout, 5.0))
         conn.set_deadline(deadline)
         try:

@@ -1,7 +1,7 @@
 ---
 name: roonctl
 description: Use when controlling Roon (zones, playback, volume, browsing, queue, live events) from the command line or an agent.
-version: 1.0.3
+version: 1.0.4
 ---
 
 # roonctl
@@ -11,7 +11,7 @@ add `--json` to force it. Failures print `{"error": {...}}` on stderr and exit n
 The CLI opens a connection, acts, verifies what it can, and exits, so it is safe to call
 per step.
 
-<!-- roonctl-skill-version: 1.0.3 -->
+<!-- roonctl-skill-version: 1.0.4 -->
 
 ## Setup, once per machine
 
@@ -76,7 +76,7 @@ roonctl browse --json                             # top of the browse tree
 roonctl browse Library Albums --limit 20 --json
 roonctl browse Library Tracks --offset 2500 --limit 20 --json
 roonctl browse --hierarchy playlists --all --json
-roonctl browse --hierarchy settings Search --input "query" --json
+roonctl browse --hierarchy settings --json            # Profile, Display Settings on 2.75
 roonctl albums --match "album" --json
 roonctl search "artist" --json
 roonctl queue --zone Office --limit 20 --json
@@ -93,7 +93,9 @@ so a literal title containing regex punctuation (`.`, `(`, `)`, `+`, `?`, `[`) m
 escaped or used without `--regex`. A filter that matches no item is named in the
 command's `warnings`. Dotted paths reach nested fields
 (`input_prompt.prompt`); `browse --json` shows the paths it saw when nothing matches.
-`browse --input` feeds text to an `input_prompt` row (settings Search, for example).
+`browse --input` feeds text to an `input_prompt` row when the current level has one;
+Roon 2.75's Settings hierarchy has no search row, so use `roonctl search TEXT` for a
+library search.
 
 ## Play and control
 

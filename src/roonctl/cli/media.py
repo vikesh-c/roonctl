@@ -9,6 +9,7 @@ import click
 
 from ..errors import ExitCode, NotFoundError, RoonctlError, UsageError
 from ..files import atomic_write
+from ..services import sniff_image_type
 from . import State, emit
 
 
@@ -40,8 +41,14 @@ def _resolution(
     return width if width is not None else 500, height if height is not None else 500, scale or "fit"
 
 
-def _write(state: State, data: bytes, image_key: str, out: Path, content_type: str) -> None:
+def _write(state: State, data: bytes, image_key: str, out: Path, requested: str) -> None:
+    content_type = sniff_image_type(data)
+    warnings: list[str] = []
+    if content_type != requested:
+        warnings.append(f"the Core returned {content_type} for a requested {requested}; the file holds {content_type}")
     if str(out) == "-":
+        for warning in warnings:
+            click.echo(f"roonctl: warning: {warning}", err=True)
         sys.stdout.buffer.write(data)
         sys.stdout.buffer.flush()
         return
@@ -61,7 +68,10 @@ def _write(state: State, data: bytes, image_key: str, out: Path, content_type: s
         "path": str(out),
         "bytes": len(data),
         "content_type": content_type,
+        "requested_content_type": requested,
     }
+    if warnings:
+        payload["warnings"] = warnings
     emit(state, payload, lambda _d: f"wrote {len(data)} bytes to {out} ({content_type})")
 
 

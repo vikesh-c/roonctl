@@ -4,6 +4,60 @@ All notable changes are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.0.4] - 2026-12-07
+
+### Fixed
+
+- `play-all` on an album or a playlist now queues the tracks instead of opening the
+  level's own `Play Album` rows, and `--limit` is applied to the tracks it can actually
+  play. A level whose rows are all shortcuts to other levels fails with
+  `not_playable` and names them, rather than reporting a first item that is not a track.
+- `play`, `play-radio`, `action` and `play-all` compare the zone's title against a
+  browse row with the track number removed ("1. Rehab" in the list, "Rehab" in the
+  zone), so an album played by path no longer fails its own verification.
+- `play`, `play-radio` and `action` now read the zone back after a path or `--item-key`
+  play and fail with `action_not_verified` instead of reporting `executed: true` when
+  the Core accepted the command and nothing changed.
+- `image` and `art` report the image type the Core actually sent and warn when it is
+  not the one requested, so a PNG request answered with a JPEG is visible instead of
+  being written to a `.png` file silently.
+- `image` with an unknown or expired `--key` now fails with `image_unavailable`, a
+  timeout exit code and a hint naming the key, instead of blaming the Core for a
+  timeout with no context.
+- `seek` refuses a target outside the current track before sending it, naming the
+  track length, instead of leaving the zone stopped with a silent failure.
+- `loop next` resolves the mode Roon advances to and verifies the zone reached it.
+  Roon reports only `disabled`, `loop` and `loop_one`; its `next` means "advance one
+  mode", not "set the mode to next".
+- `play-from-here` no longer says "not both" when neither a queue item nor a position
+  was given; the two mistakes now have their own message and hint.
+- A Core that answers a browse request with `InvalidItemKey` now gets an error saying
+  the key belonged to the browse session that produced it, and `play --dry-run` with
+  an action `--item-key` says a dry run cannot check it.
+- A title that matches more than one row with `--index` now gets the hint that names
+  `--match-title`/`--match-subtitle`, instead of a hint about descending into a leaf.
+- `pause-all --dry-run` lists the zones it would pause instead of an empty target, and
+  says that `--zone` does not narrow an all-zone pause.
+- `pair --dry-run` resolves a Core through discovery without writing `config.toml` or
+  a token file, so a preview leaves the machine as it found it.
+
+### Changed
+
+- A command whose registration is closed by a newer registration retries the
+  handshake instead of exiting 3. Roon allows one registration per extension id, so
+  the older process was losing the race and reporting a connection failure.
+- The `action_result` schema requires `dry_run` only and documents every field both
+  the transport commands and item actions emit, so `play --json` and `action --json`
+  validate against it.
+- The bundled skill's Settings example lists what 2.75 actually has (`Profile`,
+  `Display Settings`) and points a library search at `roonctl search`; `browse
+  --input` is described as feeding an `input_prompt` row when the level has one.
+
+### Notes
+
+- 803 tests, and the gate passes on Python 3.11, 3.12 and 3.13 from the committed
+  `uv.lock`.
+
 ## [1.0.3] - 2026-12-07
 
 ### Fixed

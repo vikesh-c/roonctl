@@ -6,7 +6,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/vikesh-c/roonctl/main/install.sh | sh
 #   sh install.sh --no-skill
-#   sh install.sh --ref v1.0.3
+#   sh install.sh --ref v1.0.4
 #
 # Environment: ROONCTL_REF (pin a tag or branch; default: the latest PyPI release),
 # ROONCTL_REPO (the repository used with ROONCTL_REF; default vikesh-c/roonctl).

@@ -562,7 +562,12 @@ Output schema: `action_result` · changes state · supports `--dry-run`
 ```text
 Usage: roonctl loop [OPTIONS] [disabled|loop|loop_one|next]
 
-  Show or set the loop mode (disabled, loop, loop_one, next).
+  Show or set the loop mode (disabled, loop, loop_one; next advances one
+  step).
+
+  Roon reports only disabled, loop and loop_one. Its own ``next`` value means
+  "cycle to the next mode" rather than a mode to set, so roonctl resolves the
+  step itself and then verifies the mode the zone actually reached.
 
 Options:
   --help  Show this message and exit.
@@ -668,6 +673,10 @@ Output schema: `action_result` · changes state · supports `--dry-run`
 Usage: roonctl pause-all [OPTIONS]
 
   Pause every zone.
+
+  The Core pauses every zone in one request, so the dry-run plan names the
+  zones it covers; a --zone or profile zone cannot narrow it and is reported
+  as ignored.
 
 Options:
   --help  Show this message and exit.
@@ -951,6 +960,11 @@ Output schema: `action_result` · changes state · supports `--dry-run`
 Usage: roonctl seek [OPTIONS]
 
   Seek within the current track, absolutely or relatively.
+
+  Roon accepts any number here and reacts to an out-of-range target by
+  skipping the track (a target past the end) or silently clamping to zero (a
+  negative one), so the bounds are enforced before the request is sent rather
+  than after.
 
 Options:
   --to FLOAT  Absolute position in seconds.

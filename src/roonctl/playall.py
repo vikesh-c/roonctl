@@ -35,6 +35,14 @@ QUEUE = "Queue"
 ADD_NEXT = "Add Next"
 MODES = {"play-now-then-queue", "queue", "add-next"}
 
+# A browse level opens with an action row for the whole level: "Play Album" at the top
+# of an album, "Play Artist" on an artist, "Play Playlist" on a playlist. Those rows
+# are shortcuts for the level, not items inside it, and selecting one plays (or
+# queues) everything below it, so play-all must never treat one as a matched item.
+# They are recognised by the container-play vocabulary `play` already uses plus an
+# empty subtitle, which a real track or album row always carries.
+LEVEL_ACTION_TITLES = frozenset({"play album", "play artist", "play playlist", "play track"})
+
 
 @dataclass(frozen=True)
 class ItemPlan:
@@ -77,6 +85,8 @@ class ItemPlan:
 @dataclass
 class PlayAllPlan:
     items: list[ItemPlan] = field(default_factory=list)
+    # Rows skipped before planning because they are the level's own play action.
+    ignored: list[ItemPlan] = field(default_factory=list)
     matched: int = 0
     mode: str = "play-now-then-queue"
     shuffle: bool = False
@@ -90,11 +100,11 @@ class PlayAllPlan:
 
     @property
     def skipped(self) -> list[ItemPlan]:
-        return [item for item in self.items if not item.playable]
+        return [*self.ignored, *(item for item in self.items if not item.playable)]
 
     @property
     def complete(self) -> bool:
-        return not self.skipped
+        return all(item.playable for item in self.items)
 
     def to_dict(self) -> dict[str, object]:
         payload: dict[str, object] = {
@@ -130,6 +140,18 @@ def _mode_for(action: str | None) -> tuple[str, str, str]:
 
 def _available_titles(level: Level) -> tuple[str, ...]:
     return tuple(item.get("title", "") for item in level.items if item.get("hint") in {"action", "action_list"})
+
+
+def is_level_action_row(item: BrowseItem) -> bool:
+    """True for the level's own container action row, which is not an item.
+
+    Only a title in the container-play vocabulary with no subtitle qualifies; a real
+    track or album row always carries a subtitle, and a track called "Play" is left
+    alone because a bare "Play" is not a level action.
+    """
+    if item.get("subtitle"):
+        return False
+    return fold_name(str(item.get("title") or "")) in LEVEL_ACTION_TITLES
 
 
 def _inspect(browser: Browser, item: BrowseItem, wanted: str) -> ItemPlan:
@@ -207,7 +229,16 @@ def plan_play_all(
         )
     mode, first_action, rest_action = _mode_for(action)
     positions = {id(item): index for index, item in enumerate(level.items)}
-    ordered = list(matched)
+    level_actions = [item for item in matched if is_level_action_row(item)]
+    candidates = [item for item in matched if not is_level_action_row(item)]
+    if not candidates:
+        raise UnsupportedError(
+            "the browse level holds only its own play action",
+            code="not_playable",
+            hint="name the level that holds the items, not the row that plays the whole level",
+            details={"level_actions": [str(item.get("title") or "") for item in level_actions]},
+        )
+    ordered = list(candidates)
     if shuffle:
         (rng or random.SystemRandom()).shuffle(ordered)
     if limit is not None:
@@ -230,8 +261,20 @@ def plan_play_all(
                 leaf=plan.leaf,
             )
         )
+    ignored = [
+        ItemPlan(
+            position=positions.get(id(item), -1),
+            title=str(item.get("title") or ""),
+            subtitle=item.get("subtitle"),
+            item_key=item.get("item_key"),
+            hint=item.get("hint"),
+            reason="level_action",
+        )
+        for item in level_actions
+    ]
     return PlayAllPlan(
         items=plans,
+        ignored=ignored,
         matched=len(matched),
         mode=mode,
         shuffle=shuffle,

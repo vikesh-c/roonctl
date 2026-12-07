@@ -164,14 +164,24 @@ VOLUME_VIEW: dict[str, object] = {
 }
 
 ACTION_RESULT: dict[str, object] = {
+    # Two shapes share this schema: a transport action (command/zone/target) and an
+    # item action (item/action/executed/available_actions). Both carry ``dry_run``, so
+    # that is the only field a caller can rely on in either.
     "type": "object",
-    "required": ["command", "dry_run"],
+    "required": ["dry_run"],
     "properties": {
         "command": {"type": "string"},
         "dry_run": {"type": "boolean"},
         "zone": {"type": "object"},
         "target": {"type": "object"},
+        "item": {"type": "string"},
+        "item_key": {"type": ["string", "null"]},
+        "action": {"type": "string"},
+        "executed": {"type": "boolean"},
+        "available_actions": {"type": "array", "items": {"type": "string"}},
         "actions": {"type": "array", "items": {"type": "string"}},
+        "search_path": {"type": "array", "items": {"type": "string"}},
+        "warnings": {"type": "array", "items": {"type": "string"}},
     },
     "additionalProperties": True,
 }
@@ -372,6 +382,8 @@ SCHEMAS: dict[str, dict[str, object]] = {
             "path": {"type": ["string", "null"]},
             "bytes": {"type": "integer"},
             "content_type": {"type": "string"},
+            "requested_content_type": {"type": "string"},
+            "warnings": {"type": "array", "items": {"type": "string"}},
         },
         "additionalProperties": True,
     },
