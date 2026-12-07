@@ -483,3 +483,9 @@ def test_d15_the_skill_has_no_dead_settings_search_example() -> None:
 
 def test_d15_readme_has_no_dead_settings_search_example() -> None:
     assert "settings Search" not in Path("README.md").read_text(encoding="utf-8")
+
+
+def test_the_skill_tells_an_agent_not_to_start_playback() -> None:
+    """The Safety section is the rule an agent reads before it touches a zone."""
+    skill = Path("src/roonctl/data/SKILL.md").read_text(encoding="utf-8")
+    assert "never starts audible playback without the user's explicit request" in skill

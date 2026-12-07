@@ -258,6 +258,9 @@ Read `error.code` and `error.hint`; both are stable. Common fixes: `zone_require
 
 ## Safety
 
+An agent never starts audible playback without the user's explicit request. Preview a
+play or a control change with `--dry-run` and wait for the go-ahead before sending it.
+
 Only touch zones the user names. Before an audible test, record zone state, volume and
 queue position; restore them afterwards. Do not run `group`, `ungroup`, `transfer` or
 `standby` without explicit approval: they change what other people hear.
