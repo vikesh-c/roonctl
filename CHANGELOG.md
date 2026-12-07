@@ -55,7 +55,7 @@ All notable changes are recorded here. The format follows
 
 ### Notes
 
-- 804 tests, and the gate passes on Python 3.11, 3.12 and 3.13 from the committed
+- 815 tests, and the gate passes on Python 3.11, 3.12 and 3.13 from the committed
   `uv.lock`.
 
 ## [1.0.3] - 2026-12-07
