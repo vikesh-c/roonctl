@@ -205,13 +205,12 @@ def test_play_all_search_live_path_acts_on_exactly_the_dry_run_selection(
     planned = [item["title"] for item in dry["items"] if item["playable"]]
     assert planned == [RIGHT_TRACK, OTHER_TRACK]
     assert core.executed == []
-    before = len(core.queue_titles("zone-office"))
 
     code, live, err = json_out(command, paired)
     assert code == 0, err
     assert [item["title"] for item in live["items"] if item["playable"]] == planned
     assert core.executed == ["Play Now", "Queue"]
-    assert core.queue_titles("zone-office")[before:] == planned
+    assert core.queue_titles("zone-office") == planned
     assert core.zone("zone-office")["now_playing"]["three_line"]["line1"] == planned[0]
 
 
@@ -248,8 +247,8 @@ def test_play_all_search_fails_when_the_zone_plays_another_item(
     assert code == 9
     error = json.loads(err)["error"]
     assert error["code"] == "action_not_verified"
-    assert error["details"]["planned"] == [RIGHT_TRACK, OTHER_TRACK]
-    assert core.executed == ["Play Now", "Queue"]
+    assert error["details"]["planned"] == [RIGHT_TRACK]
+    assert core.executed == ["Play Now"]
 
 
 def test_play_all_queue_mode_fails_when_the_queue_does_not_grow(
@@ -290,3 +289,64 @@ def test_play_all_human_output_marks_the_dry_run(paired: dict[str, str]) -> None
     assert code == 0, err
     assert "Matched 4; selected 4" in out
     assert "Dry run: no state-changing request was sent." in out
+
+
+def test_play_all_waits_for_a_late_play_now_replacement_before_queueing(
+    paired: dict[str, str], core: FakeRoonCore
+) -> None:
+    """A Core can commit Play Now's queue replacement after later Queue selections.
+
+    The fake applies the replacement on the next zone read. A command that queues the
+    rest straight after Play Now would lose all three rows to the replacement.
+    """
+    core.defer_play_now = True
+    code, data, err = json_out(["play-all", "--zone", "Zone One", *TRACKS], paired)
+    assert code == 0, err
+    assert data["executed"] is True
+    assert core.executed == ["Play Now", "Queue", "Queue", "Queue"]
+    assert core.queue_titles("zone-living") == [f"Track {index}" for index in range(2100, 2104)]
+    assert core.zone("zone-living")["queue_items_remaining"] == 4
+
+
+def test_play_all_sends_no_queue_actions_when_play_now_never_lands(
+    paired: dict[str, str], core: FakeRoonCore, monkeypatch
+) -> None:
+    """If the replacing play is not visible, stop before appending rather than guess."""
+    from roonctl.cli import playall
+
+    monkeypatch.setattr(playall, "PLAY_ALL_PLAY_NOW_TIMEOUT", 0.05)
+    monkeypatch.setattr(playall, "PLAY_ALL_VERIFY_POLL", 0.01)
+    monkeypatch.setattr(core, "_apply_browse_action", lambda *_args, **_kwargs: None)
+    code, _out, err = json_out(["play-all", "--zone", "Zone One", *TRACKS], paired)
+    assert code == 9
+    error = json.loads(err)["error"]
+    assert error["code"] == "action_not_verified"
+    assert error["details"]["planned"] == ["Track 2100"]
+    assert core.executed == ["Play Now"]
+
+
+def test_play_all_warns_when_an_exclude_matches_nothing(paired: dict[str, str]) -> None:
+    code, data, err = json_out(
+        ["--dry-run", "play-all", "--zone", "Zone One", *TRACKS, "--exclude-title", "No Such Track"], paired
+    )
+    assert code == 0, err
+    assert data["warnings"] == ["--exclude-title 'No Such Track' matched no item"]
+
+
+def test_play_all_warns_when_a_regex_exclude_matches_nothing(paired: dict[str, str]) -> None:
+    """The live case: a literal title read as a regex because --regex covers every filter."""
+    code, data, err = json_out(
+        ["--dry-run", "play-all", "--zone", "Zone One", *TRACKS, "--regex", "--exclude-title", "Track 2100. (Mix)"],
+        paired,
+    )
+    assert code == 0, err
+    assert data["warnings"] == ["--exclude-title 'Track 2100. (Mix)' matched no item"]
+
+
+def test_play_all_human_output_prints_the_warning(paired: dict[str, str]) -> None:
+    code, out, err = run_cli(
+        ["--human", "--dry-run", "play-all", "--zone", "Zone One", *TRACKS, "--exclude-title", "No Such Track"],
+        paired,
+    )
+    assert code == 0, err
+    assert "Warning: --exclude-title 'No Such Track' matched no item" in out

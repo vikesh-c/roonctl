@@ -72,6 +72,7 @@ class Level:
     items: list[BrowseItem] = field(default_factory=list)
     listing: BrowseList = field(default_factory=BrowseList)
     offset: int = 0
+    warnings: list[str] = field(default_factory=list)
 
 
 class Browser:
@@ -250,7 +251,9 @@ def library(
     else:
         browser.reset()
         level = browser.load_complete()
+    warning_list: list[str] = []
     if item_filter is not None:
+        warning_list = item_filter.warnings(level.items)
         filtered = item_filter.filter(level.items)
         if not filtered:
             raise NotFoundError(
@@ -275,7 +278,7 @@ def library(
                 details={"hierarchy": hierarchy, "match": match, "count": len(level.items)},
             )
     window = filtered[offset:] if limit is None else filtered[offset : offset + limit]
-    return Level(items=window, listing=level.listing, offset=offset)
+    return Level(items=window, listing=level.listing, offset=offset, warnings=warning_list)
 
 
 def search(
@@ -1033,6 +1036,7 @@ def find_item(
     *,
     zone_or_output_id: str | None = None,
     selector: ItemSelector | None = None,
+    warnings: list[str] | None = None,
 ) -> BrowseItem:
     """Return exactly one item from a browse path.
 
@@ -1074,4 +1078,5 @@ def find_item(
         hint="add --match-subtitle TEXT to pick by its artist line, or replace the title with --match-title TEXT "
         "and add --index N to pick its zero-based position among the matches",
         context={"path": list(path)},
+        warnings=warnings,
     )

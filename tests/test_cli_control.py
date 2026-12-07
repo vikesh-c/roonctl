@@ -372,6 +372,26 @@ def test_play_search_falls_back_to_the_top_hit_without_a_category_group(
     assert core.executed == []
 
 
+def test_play_warns_when_an_exclude_matches_nothing(paired: dict[str, str], core: FakeRoonCore) -> None:
+    code, data, err = json_out(
+        [
+            "--dry-run",
+            "play",
+            "--zone",
+            "Zone One",
+            "Library",
+            "Long Tracks",
+            "Track 2100",
+            "--exclude-title",
+            "No Such",
+        ],
+        paired,
+    )
+    assert code == 0, err
+    assert data["warnings"] == ["--exclude-title 'No Such' matched no item"]
+    assert core.executed == []
+
+
 def test_play_search_category_error_names_the_groups_it_did_get(paired: dict[str, str], core: FakeRoonCore) -> None:
     """An album hit with no Tracks group is not a track; refuse and list the groups."""
     query = "test album test artist"

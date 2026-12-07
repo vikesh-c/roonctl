@@ -20,6 +20,7 @@ inserts immediately after the current track.
 from __future__ import annotations
 
 import random
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 from .browsing import Browser, Level, find_item_action, is_action_menu, load_search_results
@@ -81,6 +82,7 @@ class PlayAllPlan:
     shuffle: bool = False
     limit: int | None = None
     hierarchy: str = "browse"
+    warnings: list[str] = field(default_factory=list)
 
     @property
     def playable(self) -> list[ItemPlan]:
@@ -95,7 +97,7 @@ class PlayAllPlan:
         return not self.skipped
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "action": self.mode,
             "shuffle": self.shuffle,
             "limit": self.limit,
@@ -106,6 +108,9 @@ class PlayAllPlan:
             "items": [item.to_dict() for item in self.items],
             "skipped": [item.to_dict() for item in self.skipped],
         }
+        if self.warnings:
+            payload["warnings"] = list(self.warnings)
+        return payload
 
 
 def _mode_for(action: str | None) -> tuple[str, str, str]:
@@ -232,6 +237,7 @@ def plan_play_all(
         shuffle=shuffle,
         limit=limit,
         hierarchy=browser.hierarchy,
+        warnings=item_filter.warnings(level.items),
     )
 
 
@@ -284,12 +290,23 @@ def refresh_search_plan(
     return replace(plan, items=items)
 
 
-def execute_play_all(browser: Browser, plan: PlayAllPlan, *, zone_or_output_id: str) -> PlayAllPlan:
+def execute_play_all(
+    browser: Browser,
+    plan: PlayAllPlan,
+    *,
+    zone_or_output_id: str,
+    first_landed: Callable[[], None] | None = None,
+) -> PlayAllPlan:
     """Send the planned actions in order; a Core refusal raises and stops the run.
 
     Action keys only work while their own menu is open, so each item is entered again
     from the source list immediately before its action is selected. Selecting an action
     puts the Core back on the source list, which keeps the next item key valid.
+
+    ``first_landed`` runs after the replacing Play Now is accepted and before anything
+    is queued. A Core under load can commit Play Now's queue replacement after later
+    Queue selections have already been accepted, which wipes them; the caller uses this
+    hook to wait until the replacement is visible before appending.
     """
     source_depth = browser.depth
     usable = plan.playable
@@ -308,7 +325,7 @@ def execute_play_all(browser: Browser, plan: PlayAllPlan, *, zone_or_output_id: 
             details={"item": plan.items[0].to_dict()},
         )
     order = list(reversed(usable)) if plan.mode == "add-next" else usable
-    for item in order:
+    for index, item in enumerate(order):
         if item.action_key is None:
             raise UnsupportedError(
                 f"{item.title!r} has no action key",
@@ -350,6 +367,8 @@ def execute_play_all(browser: Browser, plan: PlayAllPlan, *, zone_or_output_id: 
                 details={"item": item.to_dict(), "response": result.get("action")},
             )
         browser.depth = source_depth
+        if index == 0 and plan.mode == "play-now-then-queue" and first_landed is not None:
+            first_landed()
     return plan
 
 

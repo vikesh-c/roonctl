@@ -134,7 +134,7 @@ def _browse_payload(
     level: Level,
     items: Sequence[BrowseItem],
 ) -> dict[str, object]:
-    return {
+    payload: dict[str, object] = {
         "hierarchy": hierarchy,
         "path": list(path),
         "title": level.listing.get("title"),
@@ -148,6 +148,10 @@ def _browse_payload(
         "list": level.listing,
         "items": items,
     }
+    warnings = item_filter.warnings(level.items) if item_filter.active else []
+    if warnings:
+        payload["warnings"] = warnings
+    return payload
 
 
 @click.command()
@@ -344,6 +348,8 @@ def _library_command(name: str, hierarchy: str, help_text: str, *, path: Sequenc
             "query": None,
             "items": items,
         }
+        if level.warnings:
+            payload["warnings"] = level.warnings
         emit(state, payload, lambda _data: human_browse(items, level.listing.get("title"), offset))
 
     command.__doc__ = help_text

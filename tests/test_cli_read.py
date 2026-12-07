@@ -248,6 +248,20 @@ def test_browse_filters_and_reports_the_paths(paired: dict[str, str]) -> None:
     assert data["filters"]["exclude"][0]["text"] == "Track 2050"
 
 
+def test_browse_warns_when_an_exclude_matches_nothing(paired: dict[str, str]) -> None:
+    code, data, err = json_out(
+        ["browse", "Library", "Long Tracks", "--match-title", "Track 205", "--exclude-title", "No Such"], paired
+    )
+    assert code == 0, err
+    assert data["warnings"] == ["--exclude-title 'No Such' matched no item"]
+
+
+def test_tracks_warns_when_an_exclude_matches_nothing(paired: dict[str, str]) -> None:
+    code, data, err = json_out(["tracks", "--match-title", "Test Title", "--exclude-title", "No Such"], paired)
+    assert code == 0, err
+    assert data["warnings"] == ["--exclude-title 'No Such' matched no item"]
+
+
 def test_browse_no_filter_match_names_the_fields_it_saw(paired: dict[str, str]) -> None:
     code, _out, err = run_cli(["browse", "Library", "Long Tracks", "--match", "nobody"], paired)
     assert code == 5
