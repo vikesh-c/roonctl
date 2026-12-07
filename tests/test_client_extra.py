@@ -55,12 +55,9 @@ def test_connect_without_approval_times_out_as_auth(tmp_path, unpaired_core: Fak
 
 def test_connect_with_allow_pairing_succeeds_and_stores_the_token(tmp_path, core: FakeRoonCore) -> None:
     store = TokenStore(tmp_path / "tokens.json")
-    client = RoonClient.connect(core.host, core.port, tokens=store, timeout=2, allow_pairing=True)
-    try:
+    with RoonClient.connect(core.host, core.port, tokens=store, timeout=2, allow_pairing=True) as client:
         assert client.session.authorized is True
         assert store.get(CORE_ID) == TOKEN
-    finally:
-        client.close()
     assert client.conn.closed
 
 
@@ -200,12 +197,12 @@ def test_protocol_error_fails_the_pending_request(core: FakeRoonCore) -> None:
     """A frame that cannot be parsed is a protocol error, not a one-second timeout."""
     core.silent.add("noop")
     connection = MooConnection(f"ws://{core.host}:{core.port}/api")
-    errors: list[BaseException] = []
+    errors: list[Exception] = []
 
     def call() -> None:
         try:
             connection.request("com.roonlabs.transport:2/noop", timeout=5)
-        except BaseException as exc:
+        except Exception as exc:
             errors.append(exc)
 
     thread = threading.Thread(target=call, daemon=True)
@@ -244,12 +241,12 @@ def test_a_malformed_reply_exits_10_from_the_cli(tmp_path, core: FakeRoonCore) -
 
 def test_fail_all_wakes_a_pending_request(unpaired_core: FakeRoonCore) -> None:
     connection = MooConnection(f"ws://{unpaired_core.host}:{unpaired_core.port}/api")
-    errors: list[BaseException] = []
+    errors: list[Exception] = []
 
     def call() -> None:
         try:
             connection.request(f"{REGISTRY}/register", {"appinfo": {}}, timeout=5)
-        except BaseException as exc:
+        except Exception as exc:
             errors.append(exc)
 
     thread = threading.Thread(target=call, daemon=True)

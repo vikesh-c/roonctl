@@ -159,8 +159,10 @@ def send_queries(sock: socket.socket, packet: bytes, targets: Iterable[tuple[str
                 time.sleep(0.001)
                 continue
             except OSError:
-                pass
-            break
+                # A target the socket cannot address loses only its own query.
+                break
+            else:
+                break
         if index % 64 == 0:
             time.sleep(0.001)
 

@@ -159,7 +159,7 @@ def pair(state: State, wait: float) -> None:
             f"In Roon: Settings > Extensions > {DISPLAY_NAME} > Enable (core {info.get('display_name', core.host)}).",
             err=True,
         )
-    client = RoonClient.connect(
+    with RoonClient.connect(
         core.host,
         core.port,
         tokens=tokens,
@@ -167,11 +167,8 @@ def pair(state: State, wait: float) -> None:
         register_timeout=wait,
         on_waiting=on_waiting,
         allow_pairing=True,
-    )
-    try:
+    ) as client:
         session = client.session
-    finally:
-        client.close()
     payload = {
         "event": "already_paired" if already else "paired",
         "paired": True,
@@ -198,12 +195,9 @@ def status(state: State) -> None:
     error: str | None = None
     if core_id and tokens.get(core_id) is not None:
         try:
-            client = RoonClient.connect(core.host, core.port, tokens=tokens, timeout=state.timeout)
-            try:
+            with RoonClient.connect(core.host, core.port, tokens=tokens, timeout=state.timeout) as client:
                 zones = len(client.zones())
                 outputs = len(client.outputs())
-            finally:
-                client.close()
             authorized = True
         except AuthError as exc:
             error = f"{exc.code}: {exc.message}"
