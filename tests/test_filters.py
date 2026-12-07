@@ -129,3 +129,18 @@ def test_selector_ambiguous_name_uses_the_working_hint() -> None:
     with pytest.raises(AmbiguousError) as excinfo:
         ItemSelector().select(ITEMS, name="Test Dupe", kind="item", describe=dict, hint=hint)
     assert excinfo.value.hint == hint
+
+
+def test_unmatched_filters_are_named_in_warnings() -> None:
+    item_filter = _filter(
+        includes=(FieldPattern("test rapper"), FieldPattern("nobody")),
+        excludes=(FieldPattern("test rapper"), FieldPattern("nope", field="title")),
+    )
+    # "nobody" alone matches nothing, but its include is ANDed with a filter that does
+    # match; the caller only sees the rows the working filter selected.
+    assert item_filter.warnings(ITEMS) == ["--match 'nobody' matched no item", "--exclude-title 'nope' matched no item"]
+
+
+def test_warnings_name_a_custom_field_filter() -> None:
+    item_filter = _filter(includes=(FieldPattern("img-none", field="image_key"),))
+    assert item_filter.warnings(ITEMS) == ["--match-field image_key='img-none' matched no item"]

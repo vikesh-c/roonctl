@@ -208,3 +208,30 @@ def test_planning_and_execution_leave_the_source_level_current() -> None:
     execute_play_all(browser, plan, zone_or_output_id="zone-1")
     assert browser.depth == 0
     assert browser.enters == 4  # two for planning, then two more to reopen each menu
+
+
+def test_execute_signals_the_play_now_landed_before_queueing() -> None:
+    browser = _stub()
+    plan = plan_play_all(browser, Level(items=ITEMS), ItemFilter(), limit=2)
+    seen: list[list[str]] = []
+
+    def landed() -> None:
+        seen.append(list(browser.service.keys))
+
+    execute_play_all(browser, plan, zone_or_output_id="zone-1", first_landed=landed)
+    assert seen == [["k1-play now"]]
+    assert browser.service.keys == ["k1-play now", "k2-queue"]
+
+
+def test_execute_does_not_signal_landed_for_a_pure_queue_run() -> None:
+    browser = _stub()
+    plan = plan_play_all(browser, Level(items=ITEMS), ItemFilter(), action="Queue", limit=2)
+    seen: list[list[str]] = []
+    execute_play_all(browser, plan, zone_or_output_id="zone-1", first_landed=lambda: seen.append([]))
+    assert seen == []
+
+
+def test_plan_reports_a_filter_that_matched_nothing() -> None:
+    plan = plan_play_all(StubBrowser(LEVELS), Level(items=ITEMS), ItemFilter(excludes=(FieldPattern("nobody"),)))  # type: ignore[arg-type]
+    assert plan.warnings == ["--exclude 'nobody' matched no item"]
+    assert plan.to_dict()["warnings"] == plan.warnings

@@ -4,6 +4,27 @@ All notable changes are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.0.3] - 2026-12-07
+
+### Fixed
+
+- `play-all` now waits for its first Play Now to be visible before it queues the
+  rest, so the Play Now's queue replacement cannot land after the Queue appends and
+  wipe them. If the first play never shows, the command fails without queueing.
+
+### Added
+
+- `play`, `play-radio`, `action`, `play-all` and the browse commands report a
+  `warnings` entry naming any `--match*` or `--exclude*` filter that matched no item,
+  so a mistyped exclude cannot silently let the row through.
+- The bundled skill says that `--regex` applies to every filter in the command, so a
+  literal title containing regex punctuation must be escaped or the option left off.
+
+### Notes
+
+- 778 tests, and the gate passes on Python 3.11, 3.12 and 3.13 from the committed
+  `uv.lock`.
+
 ## [1.0.2] - 2026-12-06
 
 ### Changed

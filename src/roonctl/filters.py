@@ -95,6 +95,18 @@ class FieldPattern:
         return {"field": self.field, "text": self.text, "regex": self.regex}
 
 
+def _filter_label(pattern: FieldPattern, *, exclude: bool) -> str:
+    """The command-line option that produced one pattern, for a warning."""
+    option = "--exclude" if exclude else "--match"
+    field = (pattern.field or "").casefold()
+    if field in {"title", "subtitle"}:
+        option = f"{option}-{field}"
+    elif field:
+        option = f"{option}-field"
+        return f"{option} {pattern.field}={pattern.text!r}"
+    return f"{option} {pattern.text!r}"
+
+
 @dataclass(frozen=True)
 class ItemFilter:
     """AND over includes, then drop anything an exclude matches."""
@@ -113,6 +125,20 @@ class ItemFilter:
 
     def filter(self, items: Sequence[BrowseItem]) -> list[BrowseItem]:
         return [item for item in items if self.matches(item)]
+
+    def warnings(self, items: Sequence[BrowseItem]) -> list[str]:
+        """One warning per filter that matched no item in this list.
+
+        A filter that matches nothing is indistinguishable from a filter that was
+        never written: a mistyped ``--exclude`` silently keeps the row it was meant
+        to drop. Naming the option is enough for the caller to see the typo.
+        """
+        return [
+            f"{_filter_label(pattern, exclude=exclude)} matched no item"
+            for exclude, patterns in ((False, self.includes), (True, self.excludes))
+            for pattern in patterns
+            if not any(pattern.matches(item) for item in items)
+        ]
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -143,7 +169,10 @@ class ItemSelector:
         describe: Callable[[BrowseItem], Mapping[str, object]],
         hint: str | None,
         context: Mapping[str, object] | None = None,
+        warnings: list[str] | None = None,
     ) -> BrowseItem:
+        if warnings is not None:
+            warnings.extend(self.item_filter.warnings(items))
         candidates = self.item_filter.filter(items)
         if self.item_filter.active and not candidates:
             raise NotFoundError(

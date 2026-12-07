@@ -266,6 +266,7 @@ PLAY_ALL: dict[str, object] = {
             },
         },
         "skipped": {"type": "array", "items": {"type": "object"}},
+        "warnings": {"type": "array", "items": {"type": "string"}},
     },
     "additionalProperties": True,
 }
@@ -323,6 +324,7 @@ SCHEMAS: dict[str, dict[str, object]] = {
             "message": {"type": ["string", "null"]},
             "is_error": {"type": ["boolean", "null"]},
             "items": {"type": "array", "items": ITEM},
+            "warnings": {"type": "array", "items": {"type": "string"}},
         },
         "additionalProperties": True,
     },

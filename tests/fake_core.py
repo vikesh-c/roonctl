@@ -657,6 +657,11 @@ class FakeRoonCore:
     # A Core that accepts play_from_here on the wire but never moves the queue, the
     # behaviour the 0.6.1 defect report saw with a queue position instead of an id.
     ignore_play_from_here: bool = False
+    # A busy Core can commit Play Now's queue replacement after later Queue selections
+    # have been accepted. With this set, the replacement lands on the next zone or
+    # queue read instead, so a client that queues immediately loses those rows.
+    defer_play_now: bool = False
+    pending_play_now: dict[str, str] | None = None
     host: str = "127.0.0.1"
     port: int = 0
     search_sequences: dict[str, list[list[dict[str, Any]]]] = field(default_factory=dict)
@@ -763,15 +768,18 @@ class FakeRoonCore:
         if name == "com.roonlabs.registry:1/register":
             return self._register(request_id, body)
         if name == "com.roonlabs.transport:2/get_zones":
+            self._apply_pending_play_now()
             return [encode_complete(request_id, "Success", {"zones": copy.deepcopy(self.zones)})]
         if name == "com.roonlabs.transport:2/get_outputs":
             return [encode_complete(request_id, "Success", {"outputs": self._outputs()})]
         if name == "com.roonlabs.transport:2/subscribe_zones":
+            self._apply_pending_play_now()
             self.subscriptions.append(
                 _Subscription(connection, request_id, "com.roonlabs.transport:2", "subscribe_zones")
             )
             return [encode_complete(request_id, "Subscribed", {"zones": copy.deepcopy(self.zones)})]
         if name == "com.roonlabs.transport:2/subscribe_queue":
+            self._apply_pending_play_now()
             self.subscriptions.append(
                 _Subscription(connection, request_id, "com.roonlabs.transport:2", "subscribe_queue")
             )
@@ -1113,6 +1121,25 @@ class FakeRoonCore:
         """The zone's queue, seeded with the fixture the old tests expect."""
         return self._queues.setdefault(zone_id, copy.deepcopy(queue_items()))
 
+    def _apply_pending_play_now(self) -> None:
+        """Commit a deferred Play Now: the zone's queue becomes just that item."""
+        pending = self.pending_play_now
+        if pending is None:
+            return
+        self.pending_play_now = None
+        zone_id = pending["zone_id"]
+        zone = next((candidate for candidate in self.zones if candidate["zone_id"] == zone_id), None)
+        if zone is None:
+            return
+        three_line = {"line1": pending["title"], "line2": pending["subtitle"], "line3": ""}
+        entries = self._queue_for(zone_id)
+        entries[:] = [
+            {"queue_item_id": 100, "length": 200, "image_key": "", "three_line": three_line},
+        ]
+        zone["queue_items_remaining"] = 1
+        zone["state"] = "playing"
+        zone["now_playing"] = {"three_line": dict(three_line)}
+
     def _apply_browse_action(self, body: dict[str, Any], action: str, item: dict[str, Any]) -> None:
         """Model the zone effect of a search action, so a client can verify it."""
         zone_id = body.get("zone_or_output_id")
@@ -1124,22 +1151,29 @@ class FakeRoonCore:
         folded = action.casefold()
         title = str(item.get("title") or "")
         subtitle = str(item.get("subtitle") or "")
+        if self.defer_play_now and folded == "play now":
+            self.pending_play_now = {"zone_id": zone_id, "title": title, "subtitle": subtitle}
+            return
         if folded.startswith("play") or "radio" in folded:
             zone["state"] = "playing"
             zone["now_playing"] = {
                 "three_line": {"line1": title, "line2": subtitle, "line3": ""},
             }
         if folded in {"queue", "add next"} or folded.startswith("play"):
-            zone["queue_items_remaining"] = int(zone.get("queue_items_remaining") or 0) + 1
             entries = self._queue_for(str(zone_id))
-            entries.append(
-                {
-                    "queue_item_id": 100 + len(entries),
-                    "length": 200,
-                    "image_key": "",
-                    "three_line": {"line1": title, "line2": subtitle, "line3": ""},
-                }
-            )
+            entry = {
+                "queue_item_id": 100 + len(entries),
+                "length": 200,
+                "image_key": "",
+                "three_line": {"line1": title, "line2": subtitle, "line3": ""},
+            }
+            if folded == "play now":
+                # Roon replaces the queue on Play Now; it does not append to it.
+                entries[:] = [entry]
+                zone["queue_items_remaining"] = 1
+            else:
+                entries.append(entry)
+                zone["queue_items_remaining"] = int(zone.get("queue_items_remaining") or 0) + 1
 
     def _load(self, connection: ServerConnection, request_id: int, body: dict[str, Any]) -> bytes:
         level = self._level(connection)

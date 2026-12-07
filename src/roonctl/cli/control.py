@@ -96,11 +96,12 @@ def _resolve_item(
     path: Sequence[str],
     item_key: str | None,
     selector: ItemSelector | None = None,
+    warnings: list[str] | None = None,
 ) -> tuple[str, str | None, str]:
     key = _looks_like_key(item_key, path)
     if key:
         return key, None, "browse"
-    item = find_item(client.browse, path, zone_or_output_id=zone.zone_id, selector=selector)
+    item = find_item(client.browse, path, zone_or_output_id=zone.zone_id, selector=selector, warnings=warnings)
     resolved = item.get("item_key")
     if not resolved:
         raise NotFoundError("item_not_selectable", f"{item.get('title')!r} has no item_key")
@@ -269,7 +270,8 @@ def play(
     if search_query is not None:
         outcome = _search_outcome(state, client, zone, search_query, category, action_name)
     else:
-        key, hint, hierarchy = _resolve_item(state, client, zone, path, item_key, selector)
+        warnings: list[str] = []
+        key, hint, hierarchy = _resolve_item(state, client, zone, path, item_key, selector, warnings)
         outcome = play_item(
             client.browse,
             key,
@@ -279,6 +281,7 @@ def play(
             item_hint=item_hint or hint,
             hierarchy=hierarchy,
         )
+        outcome.warnings.extend(warnings)
     _play_outcome(state, zone, outcome)
 
 
@@ -325,7 +328,8 @@ def play_radio(
     if search_query is not None:
         outcome = _search_outcome(state, client, zone, search_query, category, "Start Radio")
     else:
-        key, hint, hierarchy = _resolve_item(state, client, zone, path, item_key, selector)
+        warnings: list[str] = []
+        key, hint, hierarchy = _resolve_item(state, client, zone, path, item_key, selector, warnings)
         outcome = play_item(
             client.browse,
             key,
@@ -335,6 +339,7 @@ def play_radio(
             item_hint=item_hint or hint,
             hierarchy=hierarchy,
         )
+        outcome.warnings.extend(warnings)
     _play_outcome(state, zone, outcome)
 
 
@@ -381,10 +386,12 @@ def action(
     if search_query is not None:
         outcome = _search_outcome(state, client, zone, search_query, category, action_name)
     else:
-        key, _hint, hierarchy = _resolve_item(state, client, zone, path, item_key, selector)
+        warnings: list[str] = []
+        key, _hint, hierarchy = _resolve_item(state, client, zone, path, item_key, selector, warnings)
         outcome = run_action(
             client.browse, key, action_name, zone_or_output_id=zone.zone_id, dry_run=state.dry_run, hierarchy=hierarchy
         )
+        outcome.warnings.extend(warnings)
     _play_outcome(state, zone, outcome)
 
 

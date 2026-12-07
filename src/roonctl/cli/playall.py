@@ -11,8 +11,15 @@ from ..browsing import Browser, Level, load_search_results
 from ..client import RoonClient
 from ..errors import UsageError
 from ..models import Zone, as_mapping
-from ..playall import PlayAllPlan, execute_play_all, find_category, plan_play_all, refresh_search_plan
-from ..resolve import ResolvedZone
+from ..playall import (
+    ItemPlan,
+    PlayAllPlan,
+    execute_play_all,
+    find_category,
+    plan_play_all,
+    refresh_search_plan,
+)
+from ..resolve import ResolvedZone, fold_name
 from ..verify import (
     VERIFY_POLL,
     VERIFY_TIMEOUT,
@@ -32,6 +39,49 @@ SEARCH_TYPES = click.Choice(["album", "artist", "track", "playlist"], case_sensi
 # bounds how long a wrong result waits before failing.
 PLAY_ALL_VERIFY_TIMEOUT = VERIFY_TIMEOUT
 PLAY_ALL_VERIFY_POLL = VERIFY_POLL
+# A Play Now on a cold speaker can take longer than a queue update to become visible.
+PLAY_ALL_PLAY_NOW_TIMEOUT = 10.0
+
+
+def _wait_for_play_now(client: RoonClient, zone: ResolvedZone, first: ItemPlan) -> None:
+    """Wait until the Core has committed the replacing Play Now.
+
+    Roon applies Play Now by replacing the zone's queue. On a busy Core that
+    replacement can land after later Queue selections have been accepted, wiping
+    them; the queue is the proof that it has landed. A track's Play Now leaves that
+    one row, so the rest of the selection is only appended once the queue holds just
+    the played item. An album has no such fixed row count, so its queue only has to
+    stop changing.
+    """
+    last_count: int | None = None
+    settled = False
+
+    def check(current: Zone, queue: Callable[[], list[str] | None]) -> str | None:
+        nonlocal last_count, settled
+        missing = play_shows(current, title=first.title, leaf=first.leaf)
+        if missing is not None:
+            return missing
+        rows = queue()
+        if rows is None:
+            return "the queue could not be read after Play Now"
+        if first.leaf:
+            if len(rows) != 1 or rows[0] != fold_name(first.title):
+                return "the queue still shows the items Play Now replaced"
+            return None
+        if len(rows) == last_count:
+            settled = True
+        last_count = len(rows)
+        return None if settled else "the queue is still changing after Play Now"
+
+    wait_for_effect(
+        client,
+        zone,
+        check,
+        action="play-all (play now)",
+        planned=[first.title],
+        timeout=PLAY_ALL_PLAY_NOW_TIMEOUT,
+        poll=PLAY_ALL_VERIFY_POLL,
+    )
 
 
 def _verify_play_all(client: RoonClient, zone: ResolvedZone, plan: PlayAllPlan, before: Zone) -> Zone:
@@ -130,6 +180,9 @@ def _human(payload: Mapping[str, object]) -> str:
         parts = [f"{pattern.get('field') or 'any'} ~ {pattern.get('text')!r}" for pattern in matches]
         parts.extend(f"not {pattern.get('field') or 'any'} ~ {pattern.get('text')!r}" for pattern in excludes)
         lines.append("Filters: " + ", ".join(parts))
+    warnings = payload.get("warnings")
+    if isinstance(warnings, list):
+        lines.extend(f"Warning: {warning}" for warning in warnings)
     ordering = "shuffled" if payload.get("shuffle") else "source order"
     limited = f", limit {payload['limit']}" if payload.get("limit") is not None else ""
     lines.append(
@@ -222,7 +275,14 @@ def play_all(
             # are re-read through the same guard before anything is selected.
             plan = refresh_search_plan(browser, plan, query=search_query, category=category)
         before = zone_now(client, zone.zone_id)
-        execute_play_all(browser, plan, zone_or_output_id=zone.zone_id)
+        playable = plan.playable
+        first = playable[0] if plan.mode == "play-now-then-queue" and playable else None
+        execute_play_all(
+            browser,
+            plan,
+            zone_or_output_id=zone.zone_id,
+            first_landed=(lambda: _wait_for_play_now(client, zone, first)) if first is not None else None,
+        )
         state_after = _verify_play_all(client, zone, plan, before).get("state")
     payload = {
         "command": "play-all",
