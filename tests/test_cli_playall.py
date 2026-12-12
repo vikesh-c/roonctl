@@ -103,6 +103,31 @@ def test_play_all_add_next_mode_sends_in_reverse(paired: dict[str, str], core: F
     assert _action_keys(core, "-next") == [f"act-long-{index}-next" for index in range(2103, 2099, -1)]
 
 
+def test_play_all_accepts_the_documented_hyphenated_add_next(paired: dict[str, str], core: FakeRoonCore) -> None:
+    code, data, err = json_out(["--dry-run", "play-all", "--zone", "Zone One", *TRACKS, "--action", "add-next"], paired)
+    assert code == 0, err
+    assert data["action"] == "add-next"
+    assert [item["action"] for item in data["items"]] == ["Add Next"] * 4
+    assert core.executed == []
+
+
+def test_play_all_explicit_play_now_then_queue_matches_the_default(paired: dict[str, str]) -> None:
+    command = ["--dry-run", "play-all", "--zone", "Zone One", *TRACKS]
+    code, default, err = json_out(command, paired)
+    assert code == 0, err
+    code, explicit, err = json_out([*command, "--action", "play-now-then-queue"], paired)
+    assert code == 0, err
+    assert explicit == default
+
+
+def test_play_all_usage_error_lists_every_mode(paired: dict[str, str]) -> None:
+    code, _out, err = run_cli(["play-all", "--zone", "Zone One", "Library", "Tracks", "--action", "shuffle"], paired)
+    assert code == 2
+    message = json.loads(err)["error"]["message"]
+    for mode in ("play-now-then-queue", "queue", "add-next"):
+        assert mode in message
+
+
 def test_play_all_shuffle_limit_applies_after_the_matched_set(paired: dict[str, str], core: FakeRoonCore) -> None:
     code, data, err = json_out(
         ["--dry-run", "play-all", "--zone", "Zone One", *TRACKS, "--shuffle", "--limit", "2"], paired

@@ -4,6 +4,21 @@ All notable changes are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.0.5] - 2026-12-12
+
+### Fixed
+
+- `play-all --action` now accepts the documented hyphenated modes
+  (`play-now-then-queue`, `queue`, `add-next`). The spaced spelling (`add next`) still
+  works as an alias, so commands written for 1.0.4 keep running. The help and the
+  usage error list the same three modes the JSON output reports, so the command and
+  the bundled skill no longer disagree.
+
+### Notes
+
+- 819 tests, and the gate passes on Python 3.11, 3.12 and 3.13 from the committed
+  `uv.lock`.
+
 ## [1.0.4] - 2026-12-07
 
 ### Fixed

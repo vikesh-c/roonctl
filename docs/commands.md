@@ -751,8 +751,11 @@ Options:
                                   [x>=1]
   --shuffle                       Randomise the matched items before queueing
                                   (local order).
-  --action [queue|add next]       Add without replacing: "Queue" appends, "Add
-                                  Next" inserts after the current track.
+  --action [play-now-then-queue|queue|add-next]
+                                  Mode: play-now-then-queue (default) plays
+                                  the first match and queues the rest; queue
+                                  appends every match; add-next inserts every
+                                  match after the current track.
   --match TEXT                    Keep items whose any field contains TEXT
                                   (repeatable; AND across filters).
   --match-title TEXT              Match the title field.
