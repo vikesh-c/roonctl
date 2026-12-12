@@ -12,10 +12,12 @@ from ..client import RoonClient
 from ..errors import UsageError
 from ..models import Zone, as_mapping
 from ..playall import (
+    MODES,
     ItemPlan,
     PlayAllPlan,
     execute_play_all,
     find_category,
+    normalize_mode,
     plan_play_all,
     refresh_search_plan,
 )
@@ -35,6 +37,23 @@ from . import State, app, emit
 from .filteropts import FilterOptions, filter_options
 
 SEARCH_TYPES = click.Choice(["album", "artist", "track", "playlist"], case_sensitive=False)
+
+
+class PlayAllMode(click.Choice):  # type: ignore[type-arg]  # click 8.1's Choice is not generic
+    """The documented play-all modes, with the older spaced spelling as an alias.
+
+    ``add next`` (and the matching spaced forms of the other modes) was the only
+    accepted spelling through 1.0.4; it keeps working, but the value handed to the
+    command is always the canonical hyphenated name the docs and JSON use.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(MODES, case_sensitive=False)
+
+    def convert(self, value: object, param: click.Parameter | None, ctx: click.Context | None) -> str:
+        canonical = normalize_mode(value) if isinstance(value, str) else None
+        return str(super().convert(canonical if canonical is not None else value, param, ctx))
+
 
 # The Core applies browse selections asynchronously; the verification window only
 # bounds how long a wrong result waits before failing.
@@ -218,9 +237,10 @@ def _human(payload: Mapping[str, object]) -> str:
 @click.option(
     "--action",
     "add_action",
-    type=click.Choice(["Queue", "Add Next"], case_sensitive=False),
+    type=PlayAllMode(),
     default=None,
-    help='Add without replacing: "Queue" appends, "Add Next" inserts after the current track.',
+    help="Mode: play-now-then-queue (default) plays the first match and queues the rest; "
+    "queue appends every match; add-next inserts every match after the current track.",
 )
 @filter_options
 @click.pass_obj

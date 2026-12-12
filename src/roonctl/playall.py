@@ -33,7 +33,21 @@ from .services import browse_error
 PLAY_NOW = "Play Now"
 QUEUE = "Queue"
 ADD_NEXT = "Add Next"
-MODES = {"play-now-then-queue", "queue", "add-next"}
+# The documented mode names, in the order they are offered on the command line.
+MODES = ("play-now-then-queue", "queue", "add-next")
+# Every mode accepts the spaced spelling too, because callers written before 1.0.5
+# passed "Add Next" (and the older help printed it). Hyphens and spaces are folded.
+MODE_ALIASES = {
+    "play now then queue": "play-now-then-queue",
+    "queue": "queue",
+    "add next": "add-next",
+}
+
+
+def normalize_mode(value: str) -> str | None:
+    """The canonical mode name for a documented or legacy spelling, or None."""
+    return MODE_ALIASES.get(" ".join(value.replace("-", " ").split()).casefold())
+
 
 # A browse level opens with an action row for the whole level: "Play Album" at the top
 # of an album, "Play Artist" on an artist, "Play Playlist" on a playlist. Those rows
@@ -125,16 +139,17 @@ class PlayAllPlan:
 
 def _mode_for(action: str | None) -> tuple[str, str, str]:
     """Return (mode name, action for the first item, action for the rest)."""
-    if action is None:
-        return "play-now-then-queue", PLAY_NOW, QUEUE
-    folded = action.strip().casefold()
-    if folded == QUEUE.casefold():
-        return "queue", QUEUE, QUEUE
-    if folded == ADD_NEXT.casefold():
-        return "add-next", ADD_NEXT, ADD_NEXT
+    mode = "play-now-then-queue" if action is None else normalize_mode(action)
+    if mode == "play-now-then-queue":
+        return mode, PLAY_NOW, QUEUE
+    if mode == "queue":
+        return mode, QUEUE, QUEUE
+    if mode == "add-next":
+        return mode, ADD_NEXT, ADD_NEXT
     raise UsageError(
         f"unsupported play-all action {action!r}",
-        hint='pass --action Queue or --action "Add Next"; omit it to play the first and queue the rest',
+        hint="pass --action play-now-then-queue, --action queue or --action add-next; "
+        "omit it to play the first and queue the rest",
     )
 
 

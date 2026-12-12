@@ -120,6 +120,12 @@ def test_add_next_mode_selects_the_add_next_action() -> None:
     assert plan.items[1].action == "Add Next"
 
 
+def test_documented_hyphenated_modes_are_accepted() -> None:
+    assert _plan(action="add-next").mode == "add-next"
+    assert _plan(action="play-now-then-queue").mode == "play-now-then-queue"
+    assert _plan(action="Play Now Then Queue").mode == "play-now-then-queue"
+
+
 def test_unknown_mode_is_a_usage_error() -> None:
     with pytest.raises(UsageError) as excinfo:
         _plan(action="Shuffle")
