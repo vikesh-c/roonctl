@@ -89,4 +89,6 @@ GROUPS = {"config", "skill"}
 GOLDEN_CASES: dict[str, list[list[str]]] = {
     **CASES,
     "watch": [["watch", "--duration", "0.2", "--heartbeat", "0"]],
+    "compact": [["zones", "--json", "--compact"]],
+    "terse": [["zones", "--json", "--terse", "--compact"]],
 }

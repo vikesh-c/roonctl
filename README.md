@@ -50,7 +50,8 @@ roonctl skill install --target detected
 ```
 
 Read [docs/agent-usage.md](docs/agent-usage.md) for the short contract, or
-`roonctl skill show` for the same information packaged for an agent.
+`roonctl skill show` for the same information packaged for an agent. Add `--compact`
+for one-line JSON and `--terse` to drop null and empty fields.
 
 ## Requirements
 
@@ -91,7 +92,7 @@ pipx install roonctl
 From the repository (pin a release tag; `main` tracks unreleased code):
 
 ```console
-uv tool install "git+https://github.com/vikesh-c/roonctl.git@v1.0.5"
+uv tool install "git+https://github.com/vikesh-c/roonctl.git@v1.0.6"
 ```
 
 Or run the installer, which uses `uv tool` and can also install the bundled agent
@@ -323,7 +324,9 @@ Rules the CLI keeps so an agent can rely on it:
 | 9 | `refused` | The Core understood but declined |
 | 10 | `protocol` | The Core sent an unexpected message |
 
-The bundled skill teaches an agent the same contract. Install it for one agent, every
+The bundled skill teaches an agent the same contract. `roonctl skill show` prints the
+quick start; `roonctl skill show --reference` prints the full manual, and installing the
+skill writes both `SKILL.md` and `reference.md` beside it. Install it for one agent, every
 agent detected on this machine, or every supported agent (about thirty, from Hermes and
 Claude Code to OpenClaw, Grok Build, Antigravity, opencode, pi and oh-my-pi):
 

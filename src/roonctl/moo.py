@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import socket
 import threading
 import time
 from collections.abc import Callable, Collection, Mapping
@@ -36,9 +37,6 @@ _MAX_MESSAGE_BYTES = 16 * 1024 * 1024
 # A broken stream stops at its first failure; the cap only keeps a long-lived
 # connection from accumulating one string per bad frame if a caller keeps it open.
 _MAX_PROTOCOL_ERRORS = 8
-# The Core does not answer WebSocket close frames, so the default three second
-# wait in websocket-client makes every command three seconds slower.
-CLOSE_TIMEOUT = 0.2
 
 ContinueHandler = Callable[["MooMessage"], None]
 
@@ -255,6 +253,7 @@ class MooConnection:
         self._next_subscription_key = 0
         self._closed = threading.Event()
         self._socket_closed = False
+        self._socket_lock = threading.Lock()
         self._close_reason: str | None = None
         self._last_message_at = time.monotonic()
         self._deadline: float | None = None
@@ -355,9 +354,9 @@ class MooConnection:
         # `_fail_all` may already have run in the reader thread (a protocol error or a
         # dropped link). The socket still has to be closed, so this does not return
         # early on `_closed`: that early return leaked one fd per lost connection.
+        # The reader is not joined: shutting the socket down wakes it from recv, and a
+        # process exiting right after its last command must not wait for it.
         self._fail_all()
-        if threading.current_thread() is not self._reader:
-            self._reader.join(timeout=1.0)
 
     @property
     def closed(self) -> bool:
@@ -565,16 +564,26 @@ class MooConnection:
         self._close_socket()
 
     def _close_socket(self) -> None:
-        """Close the WebSocket once, whoever gets here first (caller or reader)."""
-        with self._lock:
+        """Drop the socket at once, whoever gets here first (caller or reader).
+
+        Roon never answers WebSocket close frames, so websocket-client's ``close()``
+        would send one, block on the send lock the reader holds and then wait out its
+        timeout for a reply that never comes. A MOO connection has no server-side
+        session to unwind: shutting the TCP socket down sends the FIN that frees the
+        Core's registration slot and wakes the reader from ``recv``.
+        """
+        lock = getattr(self, "_socket_lock", None)
+        if lock is None:  # tests build a bare instance without __init__
+            self._socket_lock = lock = threading.Lock()
+        with lock:
             if getattr(self, "_socket_closed", False):
                 return
+            raw = getattr(self._ws, "sock", None)
+            if raw is not None:
+                with contextlib.suppress(Exception):
+                    raw.shutdown(socket.SHUT_RDWR)
+            shutdown = getattr(self._ws, "shutdown", None)
+            if shutdown is not None:
+                with contextlib.suppress(Exception):
+                    shutdown()
             self._socket_closed = True
-        with contextlib.suppress(Exception):
-            self._ws.close(timeout=CLOSE_TIMEOUT)
-        # websocket-client stops reading once it sees the peer's close frame, but it
-        # leaves the underlying fd open; the peer then waits out its close timeout.
-        shutdown = getattr(self._ws, "shutdown", None)
-        if shutdown is not None:
-            with contextlib.suppress(Exception):
-                shutdown()

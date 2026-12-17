@@ -8,6 +8,8 @@ from types import SimpleNamespace
 
 import click
 
+from roonctl import client as client_module
+from roonctl import discovery as discovery_module
 from roonctl.cli import admin
 from roonctl.config import CoreConfig, ProfileConfig, Settings, save
 from roonctl.discovery import Discovery
@@ -74,7 +76,7 @@ def test_pair_suppresses_a_duplicate_waiting_note(monkeypatch, plain_env: dict[s
         kwargs["on_waiting"](note)
         return FakeClient()
 
-    monkeypatch.setattr(admin.RoonClient, "connect", staticmethod(fake_connect))
+    monkeypatch.setattr(client_module.RoonClient, "connect", staticmethod(fake_connect))
     code, data, err = json_out(["pair", "--wait", "5"], plain_env)
     assert code == 0, err
     assert data["paired"] is True
@@ -122,7 +124,7 @@ def test_status_reports_auto_discovery(tmp_path: Path, core: FakeRoonCore, monke
         duration_ms=7,
         hosts_scanned=9,
     )
-    monkeypatch.setattr(admin.discovery, "probe", lambda _timeout: report)
+    monkeypatch.setattr(discovery_module, "probe", lambda _timeout: report)
     code, data, err = json_out(["status"], _env(tmp_path))
     assert code == 0, err
     assert data["auto_discovered"] is True

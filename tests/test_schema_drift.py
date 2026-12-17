@@ -86,7 +86,7 @@ def test_every_command_has_a_schema_case() -> None:
 def test_every_command_output_matches_its_schema(command: str, paired: dict[str, str], tmp_path, monkeypatch) -> None:
     """Run the command against the fake Core and validate the exact bytes on stdout."""
     if command == "discover":
-        from roonctl.cli import admin
+        from roonctl import discovery as discovery_module
 
         report = Discovery(
             cores=[
@@ -104,7 +104,7 @@ def test_every_command_output_matches_its_schema(command: str, paired: dict[str,
             duration_ms=5,
             hosts_scanned=0,
         )
-        monkeypatch.setattr(admin.discovery, "probe", lambda _wait, **_kwargs: report)
+        monkeypatch.setattr(discovery_module, "probe", lambda _wait, **_kwargs: report)
     steps = [[part.replace("{tmp}", str(tmp_path)) for part in step] for step in CASES[command]]
     data: object = None
     for step in steps:
@@ -144,7 +144,7 @@ def test_control_command_shapes(paired: dict[str, str], tmp_path) -> None:
 
 
 def test_admin_command_shapes(paired: dict[str, str], monkeypatch) -> None:
-    from roonctl.cli import admin
+    from roonctl import discovery as discovery_module
 
     _paired_json(["status"], paired, "status")
     _paired_json(["config", "show"], paired, "config")
@@ -170,7 +170,7 @@ def test_admin_command_shapes(paired: dict[str, str], monkeypatch) -> None:
         duration_ms=5,
         hosts_scanned=0,
     )
-    monkeypatch.setattr(admin.discovery, "probe", lambda _wait, **_kwargs: report)
+    monkeypatch.setattr(discovery_module, "probe", lambda _wait, **_kwargs: report)
     _paired_json(["discover", "--wait", "0.2"], paired, "discover")
 
 
@@ -181,3 +181,13 @@ def test_watch_events_validate(paired: dict[str, str], core: FakeRoonCore) -> No
     assert events and events[-1]["event"] == "end"
     for event in events:
         _check("watch_event", event)
+
+
+def test_compact_and_terse_outputs_still_match_their_schemas(paired: dict[str, str]) -> None:
+    for args, schema in (
+        (["zones", "--json", "--compact"], "zone_list"),
+        (["zones", "--json", "--terse", "--compact"], "zone_list"),
+        (["browse", "--json", "--compact"], "browse"),
+        (["browse", "--json", "--terse", "--compact"], "browse"),
+    ):
+        _paired_json(args, paired, schema)

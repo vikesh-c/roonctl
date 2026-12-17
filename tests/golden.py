@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
-from roonctl.cli import admin
+from roonctl import discovery as discovery_module
 from roonctl.discovery import Discovery
 from roonctl.skilltargets import PLATFORMS
 from roonctl.sood import CoreAnnouncement
@@ -135,7 +135,7 @@ def capture() -> dict[str, list[str]]:
                     tmp.mkdir()
                     env = _environment(core, base)
                     outputs: list[str] = []
-                    with patch.object(admin.discovery, "probe", lambda _wait, **_kwargs: DISCOVERY_REPORT):
+                    with patch.object(discovery_module, "probe", lambda _wait, **_kwargs: DISCOVERY_REPORT):
                         for step in steps:
                             args = [part.replace("{tmp}", str(tmp)) for part in step]
                             code, out, err = run_cli(args, env)

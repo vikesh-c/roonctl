@@ -678,7 +678,13 @@ def test_play_from_here_dry_run_resolves_and_sends_nothing(paired: dict[str, str
     assert core.zone("zone-living")["now_playing"]["three_line"]["line1"] == "Test Title"
 
 
-def test_play_from_here_fails_when_the_core_ignores_the_jump(paired: dict[str, str], core: FakeRoonCore) -> None:
+def test_play_from_here_fails_when_the_core_ignores_the_jump(
+    paired: dict[str, str], core: FakeRoonCore, monkeypatch
+) -> None:
+    from roonctl import verify
+
+    monkeypatch.setattr(verify, "VERIFY_TIMEOUT", 0.05)
+    monkeypatch.setattr(verify, "VERIFY_POLL", 0.01)
     core.ignore_play_from_here = True
     code, _out, err = json_out(["play-from-here", "12", "--zone", "Zone One"], paired)
     assert code == 9, err

@@ -28,8 +28,6 @@ from ..models import Output, QueueItem, Zone
 from ..render import human_play, human_volume
 from ..resolve import ResolvedZone, fold_name, outputs_for_zone, resolve_output, resolve_zone
 from ..verify import (
-    VERIFY_POLL,
-    VERIFY_TIMEOUT,
     full_queue,
     play_shows,
     queue_grew,
@@ -52,10 +50,12 @@ from .filteropts import FilterOptions, filter_options
 SEARCH_TYPES = click.Choice(["album", "artist", "track", "playlist"], case_sensitive=False)
 SEARCH_TYPE_HELP = "Search within Albums, Artists, Tracks or Playlists."
 
-# After a search action, read the zone back until it shows the effect. The queue read
-# and the polling live in verify.py, shared with play-all.
-SEARCH_VERIFY_TIMEOUT = VERIFY_TIMEOUT
-SEARCH_VERIFY_POLL = VERIFY_POLL
+# After an action, read the zone back until it shows the effect. The queue read and
+# the polling live in verify.py, shared with play-all; leaving these at None defers
+# to verify.VERIFY_TIMEOUT and verify.VERIFY_POLL when the wait runs, so a test can
+# shorten the window on either module.
+SEARCH_VERIFY_TIMEOUT: float | None = None
+SEARCH_VERIFY_POLL: float | None = None
 QUEUE_ACTIONS = {"queue", "add next"}
 # Roon's change_settings takes ``loop: "next"`` to mean "advance one step", and the
 # zone never reports a ``next`` mode. roonctl resolves the step itself so it can name

@@ -4,6 +4,36 @@ All notable changes are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.0.6] - 2026-12-17
+
+### Changed
+
+- Connections now shut the socket down at once on exit instead of sending a close
+  frame and waiting for the reply the Roon Core never sends. Every online command
+  waited about 700 ms per connection, and `status` paid it twice. Measured on macOS
+  (Apple silicon): `zones --json` falls from 763 ms to 66 ms and `status --json`
+  from 1,468 ms to 59 ms; `browse`, `now`, `queue` and the library lists fall 9-11x;
+  search-based commands fall 2-3x because the Core's own search takes most of the
+  time.
+- `--compact` prints JSON on one line and `--terse` drops null and empty fields. Keys
+  an agent acts on (`item_key`, `zone_id`, `three_line`, `hint`, `error.code`) are
+  always kept. The default output is unchanged.
+- The bundled skill is a 4.5 KB quick start plus a separate `REFERENCE.md` with the
+  full manual (`roonctl skill show --reference`). `skill install` writes both files
+  beside the agent's `SKILL.md`; every safety and ambiguity rule is kept.
+- The skill now prefers a browse path when the album, playlist, artist or track is
+  already known, and keeps `--search` for discovery. A path dry run takes about 100 ms
+  against 550 ms for the same resolution through search.
+- Commands load only the modules they need: `import roonctl.cli` falls from 56 ms to
+  34 ms and offline commands such as `config path` from 50 ms to 30 ms. `commands`
+  and `schema` output is unchanged.
+
+### Notes
+
+- 840 tests. Shorter test windows take the serial suite from 70 s to 41 s and the
+  full gate from 15 s to 10 s; the gate passes on Python 3.11, 3.12 and 3.13 from the
+  committed `uv.lock`.
+
 ## [1.0.5] - 2026-12-12
 
 ### Fixed

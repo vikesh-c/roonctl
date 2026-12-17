@@ -353,7 +353,9 @@ COMMANDS: dict[str, CommandSpec] = {
         examples=("roonctl schema zone_list", "roonctl schema --command zones"),
     ),
     "skill": CommandSpec("Show or install the portable agent skill.", output="skill"),
-    "skill show": CommandSpec("Print the agent skill (SKILL.md).", output="skill"),
+    "skill show": CommandSpec(
+        "Print the agent skill (SKILL.md), or the full reference with --reference.", output="skill"
+    ),
     "skill path": CommandSpec("Print the bundled skill path.", output="skill"),
     "skill targets": CommandSpec(
         "Show every supported agent, where the skill goes and whether it is current.", output="skill"

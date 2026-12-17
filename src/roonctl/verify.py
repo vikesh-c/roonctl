@@ -217,15 +217,18 @@ def wait_for_effect(
     *,
     action: str,
     planned: Sequence[str],
-    timeout: float = VERIFY_TIMEOUT,
-    poll: float = VERIFY_POLL,
+    timeout: float | None = None,
+    poll: float | None = None,
 ) -> Zone:
     """Poll the zone until ``check`` holds, then return it; otherwise refuse.
 
     ``action`` and ``planned`` only shape the failure, which names what the Core
-    accepted and what the zone was supposed to show.
+    accepted and what the zone was supposed to show. ``timeout`` and ``poll`` default
+    to the module constants when called, so tests can shorten the window.
     """
-    deadline = time.monotonic() + timeout
+    window = VERIFY_TIMEOUT if timeout is None else timeout
+    interval = VERIFY_POLL if poll is None else poll
+    deadline = time.monotonic() + window
     current = zone_now(client, zone.zone_id)
     reader = QueueReader(client, zone.zone_id)
     try:
@@ -235,7 +238,7 @@ def wait_for_effect(
                 return current
             if time.monotonic() >= deadline:
                 break
-            time.sleep(poll)
+            time.sleep(interval)
             current = zone_now(client, zone.zone_id)
     finally:
         reader.close()

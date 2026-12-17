@@ -9,6 +9,7 @@ import click
 import pytest
 
 from roonctl import cli as cli_module
+from roonctl import client as client_module
 from roonctl import discovery as discovery_module
 from roonctl.cli import State, emit, emit_error, zone_view
 from roonctl.config import CoreConfig, Settings, load, replace_core
@@ -92,7 +93,7 @@ def test_core_config_auto_discovers_on_first_run(tmp_path: Path, monkeypatch, ca
 def test_client_verbose_logs_the_connection(tmp_path: Path, monkeypatch, capsys) -> None:
     client = _Client()
     settings = _settings(tmp_path, cores={"test": CoreConfig(name="test", host="127.0.0.1", port=9330)})
-    monkeypatch.setattr(cli_module.RoonClient, "connect", staticmethod(lambda *_a, **_k: client))
+    monkeypatch.setattr(client_module.RoonClient, "connect", staticmethod(lambda *_a, **_k: client))
     state = State(settings=settings, verbose=True)
     assert state.client() is client
     assert state.client() is client
@@ -103,7 +104,7 @@ def test_client_reraises_a_connect_error_when_the_address_was_pinned(tmp_path: P
     settings = _settings(tmp_path, cores={"test": CoreConfig(name="test", host="127.0.0.1", port=9330, unique_id="u1")})
     TokenStore(settings.tokens_path).set("u1", "token")
     monkeypatch.setattr(
-        cli_module.RoonClient, "connect", staticmethod(lambda *_a, **_k: (_ for _ in ()).throw(ConnectError("down")))
+        client_module.RoonClient, "connect", staticmethod(lambda *_a, **_k: (_ for _ in ()).throw(ConnectError("down")))
     )
     with pytest.raises(ConnectError, match="down"):
         State(settings=settings, host="10.0.0.1").client()
@@ -122,7 +123,7 @@ def test_client_finds_a_core_that_moved_and_rebinds_it(tmp_path: Path, monkeypat
         return client
 
     moved = CoreAnnouncement(host="10.0.0.9", port=9330, display_name="Core", display_version="2.75", unique_id="u1")
-    monkeypatch.setattr(cli_module.RoonClient, "connect", staticmethod(connect))
+    monkeypatch.setattr(client_module.RoonClient, "connect", staticmethod(connect))
     monkeypatch.setattr(discovery_module, "probe_core", lambda *_a, **_k: {"core_id": "u1"})
     monkeypatch.setattr(
         discovery_module,
@@ -152,7 +153,7 @@ def test_client_refuses_to_rebind_a_core_with_the_wrong_id(tmp_path: Path, monke
         return _Client()
 
     moved = CoreAnnouncement(host="10.0.0.9", port=9330, display_name="Core", unique_id="u1")
-    monkeypatch.setattr(cli_module.RoonClient, "connect", staticmethod(connect))
+    monkeypatch.setattr(client_module.RoonClient, "connect", staticmethod(connect))
     monkeypatch.setattr(discovery_module, "probe_core", lambda *_a, **_k: {"core_id": "someone-else"})
     monkeypatch.setattr(
         discovery_module,
@@ -172,7 +173,7 @@ def test_client_raises_when_the_moved_core_is_not_found(tmp_path: Path, monkeypa
     settings = _settings(tmp_path, cores={"test": CoreConfig(name="test", host="127.0.0.1", port=9330, unique_id="u1")})
     TokenStore(settings.tokens_path).set("u1", "token")
     monkeypatch.setattr(
-        cli_module.RoonClient, "connect", staticmethod(lambda *_a, **_k: (_ for _ in ()).throw(ConnectError("down")))
+        client_module.RoonClient, "connect", staticmethod(lambda *_a, **_k: (_ for _ in ()).throw(ConnectError("down")))
     )
     monkeypatch.setattr(
         discovery_module,

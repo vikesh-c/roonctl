@@ -2,7 +2,8 @@
 
 This page is the short contract. The bundled skill (`roonctl skill show`) is the same
 information packaged for Hermes, Claude Code, Cursor, Codex and every other supported
-agent; `roonctl skill targets` lists them.
+agent as a short quick start; `roonctl skill show --reference` prints the full manual,
+and `roonctl skill targets` lists where both files install.
 
 ## Discover the surface
 
@@ -23,6 +24,9 @@ output against it.
 ## Output and errors
 
 - JSON on stdout when stdout is not a TTY, or with `--json`. One document per command.
+- `--compact` prints that document on one line; `--terse` drops null and empty fields
+  from it (keys an agent acts on - `item_key`, `zone_id`, `three_line`, `hint`,
+  `error.code` - are never empty). Add either to any command.
 - `--human` forces the table view; never parse it.
 - Errors are one JSON object on stderr:
 
@@ -79,6 +83,11 @@ Play the top search result:
 roonctl play --zone "Zone One" --search "album title"
 roonctl play --zone "Zone One" --search "album title" --type album
 ```
+
+When the album, playlist, artist or track is already known by name, use a browse path
+instead of `--search`: `play`, `action` and `play-all` resolve it through the whole
+level and skip the search round trip. Keep `--search` for discovery when the spelling
+is uncertain.
 
 `--search` resolves the best hit (or the chosen `--type` group), drills into its
 action list and runs the action in one connection. `play` prefers an album or artist's

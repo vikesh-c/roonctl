@@ -9,30 +9,146 @@ stable exit code, never a traceback unless ``--verbose`` is set.
 from __future__ import annotations
 
 import contextlib
+import importlib
 import os
 import sys
-import traceback
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import click
 
-from .. import __version__, discovery
-from ..client import RoonClient
-from ..config import CoreConfig, ProfileConfig, Settings, load
+from .. import __version__
+from ..config import load
 from ..errors import AuthError, ConnectError, ExitCode, RoonctlError, UsageError
-from ..models import Output, Zone
 from ..render import json_text, safe, stream_text
-from ..resolve import ResolvedZone, default_zone, outputs_for_zone, resolve_zone
-from ..tokens import TokenStore
-from ..volume import volume_percent
+
+if TYPE_CHECKING:
+    from ..client import RoonClient
+    from ..config import CoreConfig, ProfileConfig, Settings
+    from ..discovery import Discovery
+    from ..models import Output, Zone
+    from ..resolve import ResolvedZone
+    from ..tokens import TokenStore
 
 JSON_ENV_TRUE = {"1", "true", "yes", "on"}
 JSON_ENV_FALSE = {"0", "false", "no", "off"}
 
 GLOBAL_VALUE_OPTIONS = {"--config", "--core", "--host", "--port", "--profile", "--timeout", "--zone"}
-GLOBAL_FLAGS = {"--json", "--human", "--dry-run", "--verbose", "--version"}
+GLOBAL_FLAGS = {"--json", "--human", "--compact", "--terse", "--dry-run", "--verbose", "--version"}
+
+# The module under ``roonctl.cli`` that registers each top-level command. A command
+# module is imported only when one of its commands runs, or when the whole tree is
+# needed (help, ``roonctl commands``, the generated docs), so an offline command
+# never pays for websocket-client or discovery and ``zones`` never imports play-all.
+LAZY_COMMANDS: dict[str, str] = {
+    # admin
+    "discover": "admin",
+    "pair": "admin",
+    "status": "admin",
+    "config": "admin",
+    "commands": "admin",
+    "schema": "admin",
+    # read
+    "zones": "read",
+    "outputs": "read",
+    "now": "read",
+    "queue": "read",
+    "browse": "read",
+    "search": "read",
+    "albums": "read",
+    "artists": "read",
+    "tracks": "read",
+    "genres": "read",
+    "composers": "read",
+    "playlists": "read",
+    "internet-radio": "read",
+    # control
+    "play": "control",
+    "play-radio": "control",
+    "action": "control",
+    "seek": "control",
+    "shuffle": "control",
+    "loop": "control",
+    "auto-radio": "control",
+    "volume": "control",
+    "mute": "control",
+    "group": "control",
+    "ungroup": "control",
+    "transfer": "control",
+    "play-from-here": "control",
+    "pause-all": "control",
+    "pause": "control",
+    "resume": "control",
+    "playpause": "control",
+    "stop": "control",
+    "next": "control",
+    "previous": "control",
+    "standby": "control",
+    "toggle-standby": "control",
+    "convenience-switch": "control",
+    # playall, live, media, skill
+    "play-all": "playall",
+    "watch": "live",
+    "art": "media",
+    "image": "media",
+    "skill": "skillcmd",
+}
+LAZY_MODULES: tuple[str, ...] = ("admin", "control", "live", "media", "playall", "read", "skillcmd")
+
+
+class _LazyCommands(MutableMapping[str, click.Command]):
+    """The root group's command table, filled from command modules on demand.
+
+    Looking up one command imports only the module that registers it; iterating the
+    table (``--help``, ``commands``, the docs generator) loads every module so the
+    full tree stays complete.
+    """
+
+    def __init__(self) -> None:
+        self._commands: dict[str, click.Command] = {}
+        self._loaded: set[str] = set()
+
+    def _load(self, module: str) -> None:
+        if module in self._loaded:
+            return
+        self._loaded.add(module)
+        importlib.import_module(f"{__package__}.{module}")
+
+    def _load_all(self) -> None:
+        for module in LAZY_MODULES:
+            self._load(module)
+
+    def __getitem__(self, key: str) -> click.Command:
+        module = LAZY_COMMANDS.get(key)
+        if module is not None:
+            self._load(module)
+        return self._commands[key]
+
+    def __setitem__(self, key: str, value: click.Command) -> None:
+        self._commands[key] = value
+
+    def __delitem__(self, key: str) -> None:
+        del self._commands[key]
+
+    def __iter__(self) -> Iterator[str]:
+        self._load_all()
+        # Commands come out in module order, then registration order within the module,
+        # however the first lookups - or a direct module import - happened, so
+        # ``commands --json`` and ``--help`` are reproducible from one process to the next.
+        positions = {name: index for index, name in enumerate(self._commands)}
+        ranks = {module: index for index, module in enumerate(LAZY_MODULES)}
+        return iter(
+            sorted(
+                self._commands,
+                key=lambda key: (ranks.get(LAZY_COMMANDS.get(key, ""), len(LAZY_MODULES)), positions[key]),
+            )
+        )
+
+    def __len__(self) -> int:
+        self._load_all()
+        return len(self._commands)
 
 
 def _env_bool(name: str, default: bool | None = None) -> bool | None:
@@ -111,9 +227,11 @@ class State:
     zone_query: str | None = None
     timeout: float = 10.0
     json_mode: bool = True
+    compact: bool = False
+    terse: bool = False
     dry_run: bool = False
     verbose: bool = False
-    discovery: discovery.Discovery | None = None
+    discovery: Discovery | None = None
     _client: RoonClient | None = field(default=None, repr=False)
 
     @property
@@ -121,6 +239,8 @@ class State:
         return self.settings.profile(self.profile_name)
 
     def core_config(self) -> CoreConfig:
+        from .. import discovery
+
         try:
             return self.settings.resolve_core(
                 self.core,
@@ -142,10 +262,14 @@ class State:
             return core
 
     def tokens(self) -> TokenStore:
+        from ..tokens import TokenStore
+
         return TokenStore(self.settings.tokens_path)
 
     def client(self, *, timeout: float | None = None, deadline: float | None = None) -> RoonClient:
         if self._client is None:
+            from ..client import RoonClient
+
             core = self.core_config()
             tokens = self.tokens()
             if core.unique_id and tokens.get(core.unique_id) is None:
@@ -168,6 +292,8 @@ class State:
                 if not core.unique_id or self.host or os.environ.get("ROONCTL_HOST", "").strip():
                     raise
                 # The remembered address stopped answering: look the Core up by its unique id.
+                from .. import discovery
+
                 report = discovery.probe(timeout=min(self.timeout, 2.0))
                 found = next((item for item in report.cores if item.unique_id == core.unique_id), None)
                 if found is None or (found.host == core.host and found.port == core.port):
@@ -192,12 +318,16 @@ class State:
             self._client = None
 
     def zone(self, client: RoonClient) -> tuple[ResolvedZone, list[Output]]:
+        from ..resolve import default_zone
+
         zones = client.zones()
         outputs = client.outputs()
         profile = self.profile
         return default_zone(zones, self.zone_query, profile.zone if profile else None), outputs
 
     def optional_zone(self, client: RoonClient) -> ResolvedZone | None:
+        from ..resolve import ResolvedZone, resolve_zone
+
         zones = client.zones()
         profile = self.profile
         chosen = self.zone_query or os.environ.get("ROONCTL_ZONE", "").strip() or (profile.zone if profile else None)
@@ -210,23 +340,23 @@ class State:
 
 def emit(state: State, data: object, human: Callable[..., str] | str | None = None) -> None:
     if state.json_mode:
-        click.echo(json_text(data, indent=2))
+        click.echo(json_text(data, indent=None if state.compact else 2, compact=state.compact, terse=state.terse))
         return
     if callable(human):
         click.echo(stream_text(safe(human(data))))
     elif human is not None:
         click.echo(stream_text(safe(human)))
     else:
-        click.echo(json_text(data, indent=2))
+        click.echo(json_text(data, indent=None if state.compact else 2, compact=state.compact, terse=state.terse))
 
 
 def error_payload(error: RoonctlError) -> dict[str, object]:
     return {"error": error.to_dict()}
 
 
-def emit_error(error: RoonctlError, *, json_mode: bool) -> None:
+def emit_error(error: RoonctlError, *, json_mode: bool, compact: bool = False, terse: bool = False) -> None:
     if json_mode:
-        click.echo(json_text(error_payload(error), stream=sys.stderr), err=True)
+        click.echo(json_text(error_payload(error), stream=sys.stderr, compact=compact, terse=terse), err=True)
         return
     click.echo(f"roonctl: {error.code}: {error.message}", err=True)
     if error.hint:
@@ -260,6 +390,8 @@ def _json_mode_for_parse_failure(argv: Sequence[str]) -> bool:
 @click.option("--timeout", type=float, default=None, help="Reply timeout in seconds.")
 @click.option("--json", "json_mode", flag_value=True, default=None, help="Force JSON output.")
 @click.option("--human", "json_mode", flag_value=False, help="Force the human view.")
+@click.option("--compact", is_flag=True, default=False, help="One-line JSON with no spaces between tokens.")
+@click.option("--terse", is_flag=True, default=False, help="Drop null and empty fields from JSON.")
 @click.option("--dry-run", is_flag=True, default=False, help="Show what a state-changing command would do.")
 @click.option("--verbose", is_flag=True, default=False, help="Log connection details to stderr.")
 @click.version_option(__version__, "-V", "--version", prog_name="roonctl")
@@ -274,6 +406,8 @@ def app(
     zone_query: str | None,
     timeout: float | None,
     json_mode: bool | None,
+    compact: bool,
+    terse: bool,
     dry_run: bool,
     verbose: bool,
 ) -> None:
@@ -319,6 +453,8 @@ def app(
         zone_query=zone_query,
         timeout=effective_timeout,
         json_mode=json_mode,
+        compact=compact,
+        terse=terse,
         dry_run=dry_run,
         verbose=verbose,
     )
@@ -328,10 +464,16 @@ def app(
     ctx.call_on_close(state.close)
 
 
+# The commands live in modules imported on first use; see ``_LazyCommands``.
+app.commands = _LazyCommands()
+
+
 def run() -> None:
     """Console-script entry point: never let a traceback be the user interface."""
     argv = sys.argv[1:]
     json_mode = _json_mode_for_parse_failure(argv)
+    compact = "--compact" in argv
+    terse = "--terse" in argv
     try:
         result = app.main(args=argv, prog_name="roonctl", standalone_mode=False)
         code = int(result) if isinstance(result, int) else 0
@@ -339,14 +481,14 @@ def run() -> None:
         code = int(exc.exit_code)
     except click.UsageError as exc:
         error = UsageError(exc.format_message())
-        emit_error(error, json_mode=json_mode)
+        emit_error(error, json_mode=json_mode, compact=compact, terse=terse)
         code = int(ExitCode.USAGE)
     except click.ClickException as exc:
         error = UsageError(exc.format_message())
-        emit_error(error, json_mode=json_mode)
+        emit_error(error, json_mode=json_mode, compact=compact, terse=terse)
         code = int(ExitCode.USAGE)
     except RoonctlError as exc:
-        emit_error(exc, json_mode=json_mode)
+        emit_error(exc, json_mode=json_mode, compact=compact, terse=terse)
         code = int(exc.exit_code)
     except BrokenPipeError:
         code = int(ExitCode.OK)
@@ -354,8 +496,10 @@ def run() -> None:
         code = 130
     except Exception as exc:  # last resort: a stable code, plus detail in verbose mode
         internal = RoonctlError("internal_error", f"{type(exc).__name__}: {exc}", ExitCode.ERROR)
-        emit_error(internal, json_mode=json_mode)
+        emit_error(internal, json_mode=json_mode, compact=compact, terse=terse)
         if "--verbose" in argv:
+            import traceback
+
             traceback.print_exc()
         code = int(ExitCode.ERROR)
     finally:
@@ -366,6 +510,9 @@ def run() -> None:
 
 def zone_view(zone: Zone, outputs: Sequence[Output]) -> dict[str, object]:
     """The raw zone plus a computed volume_percent on each output."""
+    from ..resolve import outputs_for_zone
+    from ..volume import volume_percent
+
     payload: dict[str, object] = dict(zone)
     enriched: list[dict[str, object]] = []
     for output in outputs_for_zone(zone, outputs):
@@ -385,15 +532,6 @@ def zones_view(zones: Iterable[Zone], outputs: Sequence[Output]) -> list[dict[st
 def action_payload(command: str, state: State, zone: ResolvedZone, **target: object) -> dict[str, object]:
     return {"command": command, "dry_run": state.dry_run, "zone": zone.to_dict(), "target": target}
 
-
-# Import commands last: each module registers itself on ``app``.
-from . import admin as _admin  # noqa: E402,F401
-from . import control as _control  # noqa: E402,F401
-from . import live as _live  # noqa: E402,F401
-from . import media as _media  # noqa: E402,F401
-from . import playall as _playall  # noqa: E402,F401
-from . import read as _read  # noqa: E402,F401
-from . import skillcmd as _skillcmd  # noqa: E402,F401
 
 __all__ = [
     "State",

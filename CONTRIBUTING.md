@@ -78,7 +78,7 @@ PyPI through Trusted Publishing (OIDC) from the protected `pypi` environment. Th
 no API token to store.
 
 1. Update `version` in `pyproject.toml` and `__version__` in `src/roonctl/__init__.py`.
-2. Update `CHANGELOG.md` and the skill stamp in `src/roonctl/data/SKILL.md`.
+2. Update `CHANGELOG.md` and the skill stamps in `src/roonctl/data/SKILL.md` and `src/roonctl/data/REFERENCE.md`.
 3. Re-capture the golden output: `.venv/bin/python scripts/capture-golden.py`.
 4. Run `./scripts/release.sh` to verify the gate and a clean-room build locally.
 5. Commit, then tag `vX.Y.Z` with `git tag -a` and push the tag.

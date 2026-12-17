@@ -258,6 +258,7 @@ def test_play_all_search_fails_when_the_zone_plays_another_item(
     """The accepted action is not proof: a zone showing a foreign track must fail."""
     from roonctl.cli import playall
 
+    monkeypatch.setattr(playall, "PLAY_ALL_PLAY_NOW_TIMEOUT", 0.05)
     monkeypatch.setattr(playall, "PLAY_ALL_VERIFY_TIMEOUT", 0.05)
     monkeypatch.setattr(playall, "PLAY_ALL_VERIFY_POLL", 0.01)
 

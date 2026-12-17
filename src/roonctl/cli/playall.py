@@ -23,8 +23,6 @@ from ..playall import (
 )
 from ..resolve import ResolvedZone
 from ..verify import (
-    VERIFY_POLL,
-    VERIFY_TIMEOUT,
     fold_track_title,
     play_shows,
     queue_at_least,
@@ -57,8 +55,8 @@ class PlayAllMode(click.Choice):  # type: ignore[type-arg]  # click 8.1's Choice
 
 # The Core applies browse selections asynchronously; the verification window only
 # bounds how long a wrong result waits before failing.
-PLAY_ALL_VERIFY_TIMEOUT = VERIFY_TIMEOUT
-PLAY_ALL_VERIFY_POLL = VERIFY_POLL
+PLAY_ALL_VERIFY_TIMEOUT: float | None = None
+PLAY_ALL_VERIFY_POLL: float | None = None
 # A Play Now on a cold speaker can take longer than a queue update to become visible.
 PLAY_ALL_PLAY_NOW_TIMEOUT = 10.0
 

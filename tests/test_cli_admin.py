@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from roonctl import __version__
+from roonctl.cli import skillcmd
 from roonctl.config import CoreConfig, Settings, load, save
 from roonctl.errors import UsageError
 from roonctl.spec import COMMANDS
@@ -90,6 +91,7 @@ def test_pair_timeout_tells_the_user_to_run_pair_again(tmp_path: Path, unpaired_
         "ROONCTL_TOKENS": str(tmp_path / "tokens.json"),
         "ROONCTL_JSON": "0",
     }
+    # The one test that waits out a real timeout: --wait cannot go below 5 seconds.
     code, out, err = run_cli(["pair", "--wait", "5"], env)
     assert code == 4
     assert out == ""
@@ -404,3 +406,71 @@ def test_original_rejects_explicit_dimensions(paired: dict[str, str], tmp_path: 
     )
     assert code == 2
     assert json.loads(err)["error"]["code"] == "invalid_image_size"
+
+
+def test_skill_show_reference_prints_the_full_manual(paired: dict[str, str]) -> None:
+    code, data, err = json_out(["skill", "show", "--reference"], paired)
+    assert code == 0, err
+    assert data["path"].endswith("REFERENCE.md")
+    assert f"<!-- roonctl-skill-version: {__version__} -->" in data["content"]
+    assert "## Roon API limits" in data["content"]
+    assert "never starts audible playback without the user's explicit request" in data["content"]
+    plain_code, plain_out, plain_err = run_cli(["skill", "show", "--reference"], {**paired, "ROONCTL_JSON": "0"})
+    assert plain_code == 0, plain_err
+    assert plain_out == data["content"]
+
+
+def test_skill_install_writes_the_reference_beside_the_skill(paired: dict[str, str], tmp_path: Path) -> None:
+    target = tmp_path / "skills"
+    code, data, err = json_out(["skill", "install", "--target", str(target)], paired)
+    assert code == 0, err
+    assert (target / "SKILL.md").exists()
+    reference = target / "reference.md"
+    assert reference.exists()
+    assert "## Roon API limits" in reference.read_text(encoding="utf-8")
+    assert data["targets"][0]["action"] == "created"
+    code, again, err = json_out(["skill", "install", "--target", str(target)], paired)
+    assert code == 0, err
+    assert again["targets"][0]["action"] == "unchanged"
+
+
+def test_skill_install_repairs_a_missing_or_stale_reference(paired: dict[str, str], tmp_path: Path) -> None:
+    target = tmp_path / "skills"
+    assert json_out(["skill", "install", "--target", str(target)], paired)[0] == 0
+    reference = target / "reference.md"
+    installed = skillcmd.Target("skills", "skill", target / "SKILL.md")
+    reference.write_text("<!-- roonctl-skill-version: 0.0.1 -->\nold\n", encoding="utf-8")
+    assert skillcmd.inspect(installed).status == "outdated"
+    code, data, err = json_out(["skill", "install", "--target", str(target)], paired)
+    assert code == 0, err
+    assert data["targets"][0]["action"] == "updated"
+    assert "## Roon API limits" in reference.read_text(encoding="utf-8")
+    reference.unlink()
+    assert skillcmd.inspect(installed).status == "outdated"
+    code, data, err = json_out(["skill", "install", "--target", str(target)], paired)
+    assert code == 0, err
+    assert data["targets"][0]["action"] == "updated"
+    assert reference.exists()
+
+
+def test_skill_install_refuses_a_foreign_reference_without_force(paired: dict[str, str], tmp_path: Path) -> None:
+    target = tmp_path / "skills"
+    target.mkdir()
+    (target / "SKILL.md").write_text(skillcmd.render_skill(), encoding="utf-8")
+    (target / "reference.md").write_text("someone else's notes\n", encoding="utf-8")
+    code, _out, err = run_cli(["skill", "install", "--target", str(target)], paired)
+    assert code == 2
+    assert json.loads(err)["error"]["code"] == "skill_foreign_file"
+    assert (target / "reference.md").read_text() == "someone else's notes\n"
+    code, data, err = json_out(["skill", "install", "--target", str(target), "--force"], paired)
+    assert code == 0, err
+    assert data["targets"][0]["action"] == "updated"
+    assert "## Roon API limits" in (target / "reference.md").read_text(encoding="utf-8")
+
+
+def test_skill_targets_report_the_reference_path(paired: dict[str, str], tmp_path: Path) -> None:
+    code, data, err = json_out(["skill", "targets"], {**paired, "HERMES_HOME": str(tmp_path / "hermes")})
+    assert code == 0, err
+    targets = {row["target"]: row for row in data["targets"]}
+    assert targets["hermes"]["reference_path"] == str(tmp_path / "hermes" / "skills" / "roonctl" / "reference.md")
+    assert targets["aider"]["reference_path"] is None
