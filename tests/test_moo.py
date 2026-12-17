@@ -175,12 +175,12 @@ def test_close_fails_a_pending_request_at_once() -> None:
     server = CloseSilentCore().start()
     try:
         conn = MooConnection(f"ws://{server.host}:{server.port}/api")
-        errors: list[BaseException] = []
+        errors: list[Exception] = []
 
         def wait_for_an_unanswered_request() -> None:
             try:
                 conn.request("com.roonlabs.browse:1/hang", timeout=5)
-            except BaseException as exc:
+            except Exception as exc:
                 errors.append(exc)
 
         worker = threading.Thread(target=wait_for_an_unanswered_request, daemon=True)
