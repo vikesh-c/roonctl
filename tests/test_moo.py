@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import threading
+import time
+
 import pytest
 
-from roonctl.errors import ProtocolError
-from roonctl.moo import encode_complete, encode_continue, encode_request, parse_message
+from roonctl.errors import ConnectError, ProtocolError
+from roonctl.moo import MooConnection, encode_complete, encode_continue, encode_request, parse_message
+
+from .fake_core import CloseSilentCore
 
 
 def test_request_framing_is_exact() -> None:
@@ -110,23 +115,31 @@ def test_frames_are_sent_as_binary_opcode() -> None:
     assert stub.sent == [(b"MOO/1 REQUEST x\n\n", 0x2)]
 
 
-def test_close_does_not_wait_for_the_websocket_close_handshake() -> None:
-    """The Core never answers a close frame; websocket-client's default would cost 3s."""
-    import threading
+def test_close_shuts_the_socket_down_without_a_close_frame_or_reader_join() -> None:
+    """Roon never answers close frames: close() must shut the socket, not send and wait."""
+    import socket
 
-    from roonctl.moo import CLOSE_TIMEOUT, MooConnection
+    class RawSocket:
+        def __init__(self) -> None:
+            self.shutdown_calls: list[int] = []
+
+        def shutdown(self, how: int) -> None:
+            self.shutdown_calls.append(how)
 
     class StubSocket:
         def __init__(self) -> None:
-            self.close_kwargs: dict[str, float] = {}
+            self.sock = RawSocket()
+            self.did_shutdown = False
 
         def close(self, timeout: float | None = None) -> None:
-            assert timeout is not None
-            self.close_kwargs["timeout"] = timeout
+            raise AssertionError("close() would send a close frame and wait for a reply")
+
+        def shutdown(self) -> None:
+            self.did_shutdown = True
 
     class StubReader:
         def join(self, timeout: float | None = None) -> None:
-            return None
+            raise AssertionError("close() must not join the reader on process exit")
 
     stub = StubSocket()
     connection = object.__new__(MooConnection)
@@ -137,8 +150,54 @@ def test_close_does_not_wait_for_the_websocket_close_handshake() -> None:
     connection._reader = StubReader()  # type: ignore[assignment]
     connection._close_reason = None
     connection.close()
-    assert stub.close_kwargs == {"timeout": CLOSE_TIMEOUT}
-    assert CLOSE_TIMEOUT < 1
+    assert stub.sock.shutdown_calls == [socket.SHUT_RDWR]
+    assert stub.did_shutdown
+
+
+def test_a_core_that_never_answers_a_close_frame_costs_no_wait() -> None:
+    """The real Core ignores close frames; closing must not wait for the reply it never sends."""
+    server = CloseSilentCore().start()
+    try:
+        conn = MooConnection(f"ws://{server.host}:{server.port}/api")
+        conn.request("com.roonlabs.ping:1/ping")
+        start = time.monotonic()
+        conn.close()
+        elapsed = time.monotonic() - start
+        assert elapsed < 0.05, f"close waited {elapsed * 1000:.0f} ms on a Core that ignores close frames"
+        assert server.close_frames == 0, "a close frame was sent; the Core never answers one"
+        assert conn.closed
+    finally:
+        server.stop()
+
+
+def test_close_fails_a_pending_request_at_once() -> None:
+    """A request in flight when the command exits gets the clean connect_closed error."""
+    server = CloseSilentCore().start()
+    try:
+        conn = MooConnection(f"ws://{server.host}:{server.port}/api")
+        errors: list[BaseException] = []
+
+        def wait_for_an_unanswered_request() -> None:
+            try:
+                conn.request("com.roonlabs.browse:1/hang", timeout=5)
+            except BaseException as exc:
+                errors.append(exc)
+
+        worker = threading.Thread(target=wait_for_an_unanswered_request, daemon=True)
+        worker.start()
+        deadline = time.monotonic() + 2.0
+        while "com.roonlabs.browse:1/hang" not in server.requests and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert "com.roonlabs.browse:1/hang" in server.requests
+        start = time.monotonic()
+        conn.close()
+        worker.join(timeout=1.0)
+        assert time.monotonic() - start < 0.05
+        assert not worker.is_alive()
+        assert len(errors) == 1 and isinstance(errors[0], ConnectError)
+        assert errors[0].code == "connect_closed"
+    finally:
+        server.stop()
 
 
 def test_continue_subscribed_ends_the_subscribe_and_later_events_reach_the_handler() -> None:

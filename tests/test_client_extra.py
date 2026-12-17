@@ -272,3 +272,18 @@ def test_extension_registration_exposes_no_email_and_points_at_the_repo() -> Non
     assert body["website"] == "https://github.com/vikesh-c/roonctl"
     assert body["extension_id"] == "com.roonctl.cli"
     assert body["publisher"] == "roonctl (community)"
+
+
+def test_back_to_back_registrations_are_accepted_and_leave_no_connection_behind(tmp_path, core: FakeRoonCore) -> None:
+    """The Core frees the registration slot as soon as the socket closes, run after run."""
+    store = _store(tmp_path)
+    for _ in range(5):
+        with RoonClient.connect(core.host, core.port, tokens=store, timeout=2) as client:
+            assert len(client.zones()) == 2
+        deadline = time.monotonic() + 0.5
+        while core.connections and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert not core.connections, "the Core still held a socket after the command closed it"
+    assert core.registration_attempts == 5
+    assert core.internal_errors == []
+    assert core.protocol_violations == []

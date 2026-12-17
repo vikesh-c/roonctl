@@ -149,7 +149,7 @@ def test_watch_failure_tail_claims_match_the_defaults() -> None:
         "fast": round(silent_exit_seconds(fast)),
         "fast_quiet": round(silent_exit_seconds(fast, reconnect=False)),
     }
-    for name in ("ARCHITECTURE.md", "docs/agent-usage.md", "src/roonctl/data/SKILL.md"):
+    for name in ("ARCHITECTURE.md", "docs/agent-usage.md", "src/roonctl/data/REFERENCE.md"):
         text = " ".join(_read(name).split())
         claim = re.search(r"silent Core reaches exit 3 in about (\d+) s", text)
         assert claim, f"{name} does not state the default silent-Core exit time"
@@ -160,7 +160,7 @@ def test_watch_failure_tail_claims_match_the_defaults() -> None:
         assert quick, f"{name} does not state the fast-fail tail"
         assert (int(quick.group(1)), int(quick.group(2))) == (expected["fast"], expected["fast_quiet"])
     for flag in ("--keepalive 1 --ping-timeout 1", "--no-reconnect"):
-        assert flag in " ".join(_read("src/roonctl/data/SKILL.md").split())
+        assert flag in " ".join(_read("src/roonctl/data/REFERENCE.md").split())
 
 
 def _documented_flags(text: str) -> set[str]:
@@ -184,7 +184,7 @@ def test_every_flag_named_in_the_skill_and_agent_docs_exists() -> None:
                 walk(child)
 
     walk(app)
-    for name in ("src/roonctl/data/SKILL.md", "docs/agent-usage.md"):
+    for name in ("src/roonctl/data/SKILL.md", "src/roonctl/data/REFERENCE.md", "docs/agent-usage.md"):
         documented = _documented_flags(_read(name))
         invented = sorted(documented - real)
         assert not invented, f"{name} names options the CLI does not have: {invented}"
@@ -340,3 +340,15 @@ def test_the_drawn_bands_match_the_import_graph() -> None:
             if bands[target] < bands[name]:
                 offenders.append(f"{name}.py (band {bands[name]}) imports {target}.py (band {bands[target]})")
     assert not offenders, "; ".join(offenders)
+
+
+def test_the_skill_quick_start_stays_short_and_points_at_the_reference() -> None:
+    skill = _read("src/roonctl/data/SKILL.md")
+    reference = _read("src/roonctl/data/REFERENCE.md")
+    assert len(skill.encode("utf-8")) <= 4500, "the quick start has grown past its budget"
+    assert "roonctl skill show --reference" in skill
+    assert "reference.md" in skill
+    for section in ("## Roon API limits", "## Install this skill into other agents", "## Watch", "## Safety"):
+        assert section in reference
+    for flag in ("--compact", "--terse"):
+        assert flag in skill and flag in reference

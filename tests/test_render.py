@@ -25,6 +25,7 @@ from roonctl.render import (
     safe,
     stream_text,
     table,
+    terse_payload,
     truncate,
 )
 
@@ -82,7 +83,7 @@ def test_emit_keeps_legacy_windows_codepage_output_as_valid_json(monkeypatch) ->
     buffer = io.BytesIO()
     stream = io.TextIOWrapper(buffer, encoding="cp1252", newline="")
     monkeypatch.setattr(sys, "stdout", stream)
-    emit(cast(Any, SimpleNamespace(json_mode=True)), {"title": "Björk — 日本"})
+    emit(cast(Any, SimpleNamespace(json_mode=True, compact=False, terse=False)), {"title": "Björk — 日本"})
     stream.flush()
     text = buffer.getvalue().decode("cp1252")
     assert json.loads(text) == {"title": "Björk — 日本"}
@@ -219,3 +220,39 @@ def test_human_status_full_and_minimal() -> None:
     assert "permissions were repaired" in rendered
     assert "error:     auth_required" in rendered
     assert "authorized: no" in human_status({"authorized": False})
+
+
+def test_json_text_compact_drops_padding_and_keeps_the_document() -> None:
+    payload = {"zone_id": "z1", "items": [{"item_key": "k", "title": "A B"}]}
+    compact = json_text(payload, indent=None, compact=True)
+    assert compact == '{"zone_id":"z1","items":[{"item_key":"k","title":"A B"}]}'
+    assert json.loads(compact) == payload
+    assert json_text(payload) == json.dumps(payload, ensure_ascii=False)
+
+
+def test_json_text_terse_drops_only_empty_fields() -> None:
+    payload = {
+        "zone_id": "z1",
+        "item_key": "k",
+        "three_line": {"line1": "A", "line2": ""},
+        "hint": None,
+        "items": [{"item_key": "k2", "subtitle": None, "index": 0, "flag": False}, {}],
+        "empty_list": [],
+        "empty_object": {"nested": None},
+        "zero": 0,
+        "false": False,
+    }
+    assert terse_payload(payload) == {
+        "zone_id": "z1",
+        "item_key": "k",
+        "three_line": {"line1": "A"},
+        "items": [{"item_key": "k2", "index": 0, "flag": False}, {}],
+        "zero": 0,
+        "false": False,
+    }
+    compact = json_text(payload, compact=True, terse=True)
+    assert compact == (
+        '{"zone_id":"z1","item_key":"k","three_line":{"line1":"A"},'
+        '"items":[{"item_key":"k2","index":0,"flag":false},{}],"zero":0,"false":false}'
+    )
+    assert json_text(payload) == json.dumps(payload, ensure_ascii=False)  # default unchanged

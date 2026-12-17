@@ -522,6 +522,7 @@ SCHEMAS: dict[str, dict[str, object]] = {
         "type": "object",
         "properties": {
             "path": {"type": "string"},
+            "reference_path": {"type": ["string", "null"]},
             "version": {"type": "string"},
             "target": {"type": "string"},
             "status": {"type": "string"},

@@ -38,19 +38,51 @@ def stream_text(text: str, stream: object | None = None) -> str:
     return text
 
 
-def json_text(payload: object, *, indent: int | None = None, stream: object | None = None) -> str:
+def terse_payload(payload: object) -> object:
+    """Drop fields whose value is null, an empty string, list or object, recursively.
+
+    Every value that is present is kept exactly as it was, including ``0`` and
+    ``False``; lists keep their length and order, and list items are not removed.
+    Actionable fields such as ``item_key``, ``zone_id``, ``three_line``, ``hint`` and
+    ``error.code`` are never empty, so they always survive.
+    """
+    if isinstance(payload, dict):
+        kept: dict[object, object] = {}
+        for key, value in payload.items():
+            reduced = terse_payload(value)
+            if reduced is None or (isinstance(reduced, (str, list, dict)) and len(reduced) == 0):
+                continue
+            kept[key] = reduced
+        return kept
+    if isinstance(payload, (list, tuple)):
+        return [terse_payload(item) for item in payload]
+    return payload
+
+
+def json_text(
+    payload: object,
+    *,
+    indent: int | None = None,
+    compact: bool = False,
+    terse: bool = False,
+    stream: object | None = None,
+) -> str:
     """Serialise JSON the target stream can encode, escaping only when it must.
 
     ``ensure_ascii=False`` keeps readable non-ASCII JSON; a stream that cannot encode
     it gets the same document with ``\\uXXXX`` escapes, which is still valid JSON and
-    loses nothing.
+    loses nothing. ``compact`` drops the spaces after ``:`` and ``,`` for one-line JSON;
+    ``terse`` removes null and empty fields first; the default stays byte-identical.
     """
+    if terse:
+        payload = terse_payload(payload)
     target = sys.stdout if stream is None else stream
-    text = json.dumps(payload, indent=indent, ensure_ascii=False, default=str)
+    separators = (",", ":") if compact else None
+    text = json.dumps(payload, indent=indent, ensure_ascii=False, default=str, separators=separators)
     try:
         text.encode(_encoding(target))
     except (LookupError, UnicodeEncodeError):
-        return json.dumps(payload, indent=indent, ensure_ascii=True, default=str)
+        return json.dumps(payload, indent=indent, ensure_ascii=True, default=str, separators=separators)
     return text
 
 

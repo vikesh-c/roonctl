@@ -164,8 +164,12 @@ def test_d1_play_all_on_an_album_matches_the_bare_track_title(stress: tuple[Fake
     assert core.zone("zone-living")["now_playing"]["three_line"]["line1"] == "Rehab"
 
 
-def test_d1_play_all_still_fails_when_nothing_plays(stress: tuple[FakeRoonCore, dict[str, str]]) -> None:
+def test_d1_play_all_still_fails_when_nothing_plays(stress: tuple[FakeRoonCore, dict[str, str]], monkeypatch) -> None:
     """Folding titles must not turn a Core that played nothing into a success."""
+    from roonctl.cli import playall
+
+    monkeypatch.setattr(playall, "PLAY_ALL_PLAY_NOW_TIMEOUT", 0.05)
+    monkeypatch.setattr(playall, "PLAY_ALL_VERIFY_POLL", 0.01)
     core, env = stress
     core.ignore_browse_play = True
     code, _out, err = json_out(
@@ -339,8 +343,12 @@ def test_d7_pair_dry_run_writes_no_config(tmp_path: Path, monkeypatch: pytest.Mo
 # -- D8 ----------------------------------------------------------------------
 
 
-def test_d8_path_play_verifies_the_zone(stress: tuple[FakeRoonCore, dict[str, str]]) -> None:
+def test_d8_path_play_verifies_the_zone(stress: tuple[FakeRoonCore, dict[str, str]], monkeypatch) -> None:
     """A path play the Core ignores must fail instead of reporting executed: true."""
+    from roonctl import verify
+
+    monkeypatch.setattr(verify, "VERIFY_TIMEOUT", 0.05)
+    monkeypatch.setattr(verify, "VERIFY_POLL", 0.01)
     core, env = stress
     core.ignore_browse_play = True
     code, _out, err = json_out(

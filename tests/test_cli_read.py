@@ -268,3 +268,74 @@ def test_browse_no_filter_match_names_the_fields_it_saw(paired: dict[str, str]) 
     error = json.loads(err)["error"]
     assert error["code"] == "no_items_matched"
     assert "subtitle" in error["details"]["available_fields"]
+
+
+def test_compact_json_is_one_line_and_keeps_every_key(paired: dict[str, str]) -> None:
+    code, pretty, err = run_cli(["zones", "--json"], paired)
+    compact_code, compact, compact_err = run_cli(["zones", "--json", "--compact"], paired)
+    assert code == compact_code == 0, err + compact_err
+    assert compact.count("\n") == 1 and compact.endswith("\n")
+    assert len(compact) < len(pretty)
+    assert json.loads(compact) == json.loads(pretty)
+
+
+def test_compact_hoists_from_after_the_subcommand(paired: dict[str, str]) -> None:
+    code, out, err = run_cli(["zones", "--compact"], paired)
+    assert code == 0, err
+    assert out.count("\n") == 1
+    assert '": ' not in out
+    assert json.loads(out)[0]["zone_id"] == "zone-living"
+
+
+def test_compact_error_is_one_line_with_its_code(paired: dict[str, str]) -> None:
+    code, _out, err = run_cli(["--compact", "now", "--zone", "no-such-zone"], paired)
+    assert code == 5
+    assert err.count("\n") == 1
+    assert '": ' not in err
+    assert json.loads(err)["error"]["code"] == "zone_not_found"
+
+
+def _without_empty(value: object) -> object:
+    if isinstance(value, dict):
+        kept = {}
+        for key, item in value.items():
+            reduced = _without_empty(item)
+            if reduced is None or (isinstance(reduced, (str, list, dict)) and len(reduced) == 0):
+                continue
+            kept[key] = reduced
+        return kept
+    if isinstance(value, list):
+        return [_without_empty(item) for item in value]
+    return value
+
+
+def test_terse_json_drops_empty_fields_and_keeps_actionable_ones(paired: dict[str, str]) -> None:
+    code, pretty_out, err = run_cli(["zones", "--json"], paired)
+    assert code == 0, err
+    terse_code, terse_out, terse_err = run_cli(["zones", "--json", "--terse", "--compact"], paired)
+    assert terse_code == 0, terse_err
+    pretty = json.loads(pretty_out)
+    terse = json.loads(terse_out)
+    assert terse == _without_empty(pretty)
+    assert len(terse_out) < len(pretty_out)
+    assert terse[0]["zone_id"]
+    playing = next(zone for zone in terse if zone.get("now_playing"))
+    assert playing["now_playing"]["three_line"]["line1"]
+
+    code, items_out, err = run_cli(["browse", "--json"], paired)
+    assert code == 0, err
+    terse_code, terse_items_out, terse_err = run_cli(["browse", "--json", "--terse", "--compact"], paired)
+    assert terse_code == 0, terse_err
+    assert json.loads(terse_items_out) == _without_empty(json.loads(items_out))
+    assert len(terse_items_out) < len(items_out)
+    first = json.loads(terse_items_out)["items"][0]
+    assert first["item_key"] and first["hint"]
+
+
+def test_terse_error_keeps_code_and_hint(paired: dict[str, str]) -> None:
+    code, _out, err = run_cli(["--terse", "--compact", "now", "--zone", "no-such-zone"], paired)
+    assert code == 5
+    assert '": ' not in err
+    payload = json.loads(err)["error"]
+    assert payload["code"] == "zone_not_found"
+    assert payload["hint"]

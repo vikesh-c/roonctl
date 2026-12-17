@@ -6,31 +6,25 @@ import sys
 import time
 from collections.abc import Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import click
 
-from .. import __version__, discovery
-from ..client import DISPLAY_NAME, RoonClient, probe_core
-from ..config import (
-    ProfileConfig,
-    Settings,
-    remove_core,
-    replace_core,
-    save,
-)
+from .. import __version__
+from ..config import ProfileConfig, Settings, remove_core, replace_core, save
 from ..errors import AuthError, NotFoundError
-from ..moo import MooMessage
-from ..render import json_text
-from ..schemas import SCHEMAS
 from ..spec import COMMANDS, EXIT_CODES, CommandSpec
-from ..tokens import TokenStore
 from . import State, emit
 
-DEFAULT_WAIT = discovery.UDP_WAIT
+if TYPE_CHECKING:
+    from ..moo import MooMessage
+
 DEFAULT_PAIR_WAIT = 120.0
 
 
 def _config_dict(settings: Settings) -> dict[str, object]:
+    from ..tokens import TokenStore
+
     tokens = TokenStore(settings.tokens_path)
     return {
         "path": str(settings.path),
@@ -75,7 +69,7 @@ def _human_config(data: Mapping[str, object]) -> str:
 @click.option(
     "--wait",
     type=click.FloatRange(0.2, 60),
-    default=DEFAULT_WAIT,
+    default=1.5,
     show_default=True,
     help="Seconds to listen for replies.",
 )
@@ -84,6 +78,8 @@ def _human_config(data: Mapping[str, object]) -> str:
 @click.pass_obj
 def discover(state: State, wait: float, no_tailscale: bool, no_tcp: bool) -> None:
     """Find Roon Cores on every network this machine can reach."""
+    from .. import discovery
+
     report = discovery.probe(wait, tailscale=not no_tailscale, tcp=not no_tcp)
     settings, changes = discovery.reconcile(state.settings, report.cores, write=not state.dry_run)
     state.settings = settings
@@ -117,6 +113,9 @@ def _human_discover(data: Mapping[str, object]) -> str:
 @click.pass_obj
 def pair(state: State, wait: float) -> None:
     """Register this machine with a Core; waits for the Enable tap in Roon."""
+    from ..client import DISPLAY_NAME, RoonClient, probe_core
+    from ..render import json_text
+
     core = state.core_config()
     tokens = state.tokens()
     info = probe_core(core.host, core.port, timeout=min(state.timeout, 10.0))
@@ -183,6 +182,8 @@ def pair(state: State, wait: float) -> None:
 @click.pass_obj
 def status(state: State) -> None:
     """Show Core reachability, authorization, zone count and token hygiene."""
+    from ..client import RoonClient, probe_core
+
     core = state.core_config()
     tokens = state.tokens()
     started = time.monotonic()
@@ -476,6 +477,8 @@ def _command_rows(group: click.Group, prefix: str = "") -> list[dict[str, object
 @click.pass_obj
 def commands(state: State) -> None:
     """Machine-readable command tree, exit codes and output schema names."""
+    from ..schemas import SCHEMAS
+
     payload = {
         "client_version": __version__,
         "commands": _command_rows(app_for_rows()),
@@ -497,6 +500,8 @@ def app_for_rows() -> click.Group:
 @click.pass_obj
 def schema(state: State, name: str | None, command_path: str | None) -> None:
     """Print the JSON Schema for a command's output."""
+    from ..schemas import SCHEMAS
+
     if command_path is not None:
         spec = COMMANDS.get(command_path)
         if spec is None:

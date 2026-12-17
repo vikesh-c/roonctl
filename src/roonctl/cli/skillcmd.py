@@ -1,9 +1,12 @@
 """Bundle and install the portable agent skill.
 
-The skill is one file inside the package, so ``pip install roonctl`` puts it on disk
-wherever the CLI goes. Targets come from :mod:`roonctl.skilltargets`, one row per agent
-or editor, with the install path taken from that product's documentation. An existing
-file that roonctl did not write is never overwritten without ``--force``.
+The skill is two files inside the package - a quick-start ``SKILL.md`` and the full
+``REFERENCE.md`` - so ``pip install roonctl`` puts them on disk wherever the CLI goes.
+Targets come from :mod:`roonctl.skilltargets`, one row per agent or editor, with the
+install path taken from that product's documentation. Skill-folder targets receive the
+reference beside ``SKILL.md``; single-file targets get the quick start only, and the
+reference stays one command away (``roonctl skill show --reference``). An existing file
+that roonctl did not write is never overwritten without ``--force``.
 """
 
 from __future__ import annotations
@@ -45,6 +48,31 @@ def skill_text() -> str:
 def skill_path() -> Path:
     resource = files("roonctl").joinpath("data/SKILL.md")
     return Path(str(resource))
+
+
+def reference_text() -> str:
+    resource = files("roonctl").joinpath("data/REFERENCE.md")
+    try:
+        return resource.read_text(encoding="utf-8")
+    except (FileNotFoundError, ModuleNotFoundError) as exc:  # pragma: no cover - broken install
+        raise NotFoundError("skill_missing", "this installation does not contain the bundled skill reference") from exc
+
+
+def reference_path() -> Path:
+    resource = files("roonctl").joinpath("data/REFERENCE.md")
+    return Path(str(resource))
+
+
+def render_reference() -> str:
+    text = reference_text()
+    stamp = STAMP_PATTERN.search(text)
+    if stamp is None or stamp.group(1) != __version__:
+        raise UsageError(
+            "the bundled skill reference stamp does not match the client version",
+            hint="this is a packaging bug; reinstall roonctl",
+            code="skill_stamp_mismatch",
+        )
+    return text
 
 
 def _split(text: str) -> tuple[str, str]:
@@ -133,6 +161,16 @@ def resolve_target(value: str) -> Target:
     if path.name in BLOCK_FILES:
         return Target(value, "block", path)
     return Target(value, "skill", path if path.name == "SKILL.md" else path / "SKILL.md")
+
+
+REFERENCE_NAME = "reference.md"
+
+
+def companion_path(target: Target) -> Path | None:
+    """Where a target's reference ships: beside SKILL.md in a skill folder, else nowhere."""
+    if target.kind != "skill":
+        return None
+    return target.path.parent / REFERENCE_NAME
 
 
 def resolve_targets(values: list[str]) -> list[Target]:
@@ -247,9 +285,12 @@ def inspect(target: Target) -> Installed:
         version = _stamp_of(block.partition("\n")[2], "file")
         return Installed("up-to-date" if block == render_block(_newline(text)) else "outdated", version)
     version = _stamp_of(text, target.kind)
-    if text == RENDER[target.kind]():
-        return Installed("up-to-date", version)
-    return Installed("outdated", version) if version else Installed("foreign")
+    if text != RENDER[target.kind]():
+        return Installed("outdated", version) if version else Installed("foreign")
+    companion = companion_path(target)
+    if companion is not None and _read(companion) != render_reference():
+        return Installed("outdated", version)
+    return Installed("up-to-date", version)
 
 
 def _write_atomic(path: Path, text: str) -> None:
@@ -279,6 +320,9 @@ def _write_atomic(path: Path, text: str) -> None:
 def install_one(target: Target, force: bool) -> str:
     """Write the skill for one target and say what happened: created, updated or unchanged."""
     existing = _read(target.path)
+    reference = companion_path(target)
+    existing_reference = _read(reference) if reference is not None else None
+    new_reference: str | None = None
     if target.kind == "block":
         text = existing or ""
         newline = _newline(text)
@@ -297,9 +341,24 @@ def install_one(target: Target, force: bool) -> str:
                 hint="pass --force to overwrite it, or choose another --target",
                 code="skill_foreign_file",
             )
-    if existing == new:
+        if reference is not None:
+            new_reference = render_reference()
+            if (
+                existing_reference is not None
+                and existing_reference != new_reference
+                and not _stamp_of(existing_reference, "file")
+                and not force
+            ):
+                raise UsageError(
+                    f"{reference} already exists and was not written by roonctl",
+                    hint="pass --force to overwrite it, or choose another --target",
+                    code="skill_foreign_file",
+                )
+    if existing == new and existing_reference == new_reference:
         return "unchanged"
     _write_atomic(target.path, new)
+    if reference is not None and new_reference is not None:
+        _write_atomic(reference, new_reference)
     return "created" if existing is None else "updated"
 
 
@@ -309,12 +368,14 @@ def skill() -> None:
 
 
 @skill.command(name="show")
+@click.option("--reference", "show_reference", is_flag=True, help="Print the full reference instead of SKILL.md.")
 @click.pass_obj
-def skill_show(state: State) -> None:
-    """Print the agent skill (SKILL.md)."""
-    text = skill_text()
+def skill_show(state: State, show_reference: bool) -> None:
+    """Print the agent skill (SKILL.md), or the full reference with --reference."""
+    text = reference_text() if show_reference else skill_text()
+    path = reference_path() if show_reference else skill_path()
     if state.json_mode:
-        emit(state, {"version": __version__, "path": str(skill_path()), "content": text})
+        emit(state, {"version": __version__, "path": str(path), "content": text})
     else:
         click.echo(text, nl=False)
 
@@ -337,12 +398,14 @@ def skill_targets(state: State) -> None:
         platform = target.platform
         assert platform is not None  # named_targets always attaches one
         installed = inspect(target)
+        companion = companion_path(target)
         rows.append(
             {
                 "target": target.name,
                 "label": platform.label,
                 "kind": target.kind,
                 "path": str(target.path),
+                "reference_path": str(companion) if companion is not None else None,
                 "detected": target.detected,
                 "status": installed.status,
                 "installed_version": installed.version,

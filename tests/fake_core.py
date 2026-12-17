@@ -8,9 +8,13 @@ subscriptions and binary image replies.
 from __future__ import annotations
 
 import asyncio
+import base64
 import copy
+import hashlib
 import json
 import re
+import socket
+import struct
 import threading
 from dataclasses import dataclass, field
 from typing import Any
@@ -1345,3 +1349,143 @@ class FakeRoonCore:
                 task.add_done_callback(self._tasks.discard)
 
         self._loop.call_soon_threadsafe(broadcast)
+
+
+def _ws_frame(opcode: int, payload: bytes) -> bytes:
+    """One unmasked server-to-client WebSocket frame."""
+    head = bytes([0x80 | opcode])
+    if len(payload) < 126:
+        head += bytes([len(payload)])
+    elif len(payload) < 65536:
+        head += b"\x7e" + struct.pack("!H", len(payload))
+    else:
+        head += b"\x7f" + struct.pack("!Q", len(payload))
+    return head + payload
+
+
+def _pop_client_frame(buffer: bytes) -> tuple[int, bytes, bytes] | None:
+    """Decode one masked client frame; ``None`` until the whole frame has arrived."""
+    if len(buffer) < 2:
+        return None
+    first, second = buffer[0], buffer[1]
+    if not second & 0x80:
+        raise ValueError("client WebSocket frames must be masked")
+    length = second & 0x7F
+    offset = 2
+    if length == 126:
+        if len(buffer) < 4:
+            return None
+        length = struct.unpack("!H", buffer[2:4])[0]
+        offset = 4
+    elif length == 127:
+        if len(buffer) < 10:
+            return None
+        length = struct.unpack("!Q", buffer[2:10])[0]
+        offset = 10
+    if len(buffer) < offset + 4 + length:
+        return None
+    mask = buffer[offset : offset + 4]
+    masked = buffer[offset + 4 : offset + 4 + length]
+    payload = bytes(byte ^ mask[index % 4] for index, byte in enumerate(masked))
+    return first & 0x0F, payload, buffer[offset + 4 + length :]
+
+
+class CloseSilentCore:
+    """A raw WebSocket Core that ignores close frames, as Roon does.
+
+    The scripted FakeRoonCore runs on the ``websockets`` library, whose server answers
+    every close frame. Roon never does: a client that waits for that reply pays for a
+    timeout that can never arrive. This server does the WebSocket handshake and the
+    MOO ping by hand, records every close frame and answers none, keeping the TCP
+    socket open until the client drops it.
+    """
+
+    def __init__(self) -> None:
+        self.host = "127.0.0.1"
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind((self.host, 0))
+        listener.listen(4)
+        listener.settimeout(0.05)
+        self.port = int(listener.getsockname()[1])
+        self._listener = listener
+        self._stop = threading.Event()
+        self.close_frames = 0
+        self.requests: list[str] = []
+        self._thread = threading.Thread(target=self._serve, name="close-silent-core", daemon=True)
+
+    def start(self) -> CloseSilentCore:
+        self._thread.start()
+        return self
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread.is_alive():
+            self._thread.join(timeout=2)
+        self._listener.close()
+
+    def _serve(self) -> None:
+        while not self._stop.is_set():
+            try:
+                conn, _ = self._listener.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            with conn:
+                conn.settimeout(0.05)
+                try:
+                    leftover = self._handshake(conn)
+                    self._talk(conn, leftover)
+                except (OSError, EOFError, ValueError):
+                    continue
+
+    def _handshake(self, conn: socket.socket) -> bytes:
+        request = b""
+        while b"\r\n\r\n" not in request:
+            chunk = conn.recv(4096)
+            if not chunk:
+                raise EOFError("client closed during the WebSocket handshake")
+            request += chunk
+        head, _, leftover = request.partition(b"\r\n\r\n")
+        key = b""
+        for line in head.split(b"\r\n")[1:]:
+            name, _, value = line.partition(b":")
+            if name.strip().lower() == b"sec-websocket-key":
+                key = value.strip()
+        if not key:
+            raise ValueError("WebSocket handshake has no Sec-WebSocket-Key")
+        # SHA-1 is what the WebSocket handshake (RFC 6455) specifies for the accept key.
+        digest = hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest()  # noqa: S324
+        conn.sendall(
+            b"HTTP/1.1 101 Switching Protocols\r\n"
+            b"Upgrade: websocket\r\n"
+            b"Connection: Upgrade\r\n"
+            b"Sec-WebSocket-Accept: " + base64.b64encode(digest) + b"\r\n\r\n"
+        )
+        return leftover
+
+    def _talk(self, conn: socket.socket, buffer: bytes) -> None:
+        while not self._stop.is_set():
+            while (frame := _pop_client_frame(buffer)) is not None:
+                opcode, payload, buffer = frame
+                if opcode == 0x8:
+                    self.close_frames += 1
+                    continue  # Roon never answers a close frame; the TCP socket stays up
+                if opcode == 0x9:
+                    conn.sendall(_ws_frame(0xA, payload))
+                    continue
+                if opcode not in (0x1, 0x2):
+                    continue
+                message = parse_frame(payload)
+                self.requests.append(message.name)
+                if message.name == "com.roonlabs.ping:1/ping":
+                    reply = encode_complete(message.request_id, "Success", {})
+                    conn.sendall(_ws_frame(0x2, reply))
+            try:
+                chunk = conn.recv(65536)
+            except TimeoutError:
+                continue
+            if not chunk:
+                return
+            buffer += chunk

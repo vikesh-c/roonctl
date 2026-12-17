@@ -184,7 +184,7 @@ def test_close_closes_the_socket_even_after_fail_all() -> None:
     conn._fail_all()
     conn.close()
     assert conn.closed
-    assert stub.close_timeouts == [0.2]
+    assert stub.close_timeouts == []
     assert stub.did_shutdown
 
 
@@ -204,7 +204,7 @@ def test_read_loop_records_a_lost_link_and_closes_once() -> None:
     conn._read_loop()
     assert conn.close_reason == "connection lost: connection reset"
     assert conn.closed
-    assert stub.close_timeouts == [0.2]
+    assert stub.close_timeouts == []
     assert stub.did_shutdown
 
 
@@ -266,7 +266,8 @@ def test_a_raising_continue_handler_ends_the_connection_with_a_protocol_error() 
     assert conn.closed
     assert conn.close_reason is not None and "subscription handler failed" in conn.close_reason
     assert len(conn.protocol_errors) == 1
-    assert stub.close_timeouts == [0.2]
+    assert stub.close_timeouts == []
+    assert stub.did_shutdown
 
 
 def test_dispatch_complete_wakes_the_waiter() -> None:

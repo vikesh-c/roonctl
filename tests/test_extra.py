@@ -29,7 +29,7 @@ from .helpers import json_out, run_cli
 
 
 def test_discover_command_renders_and_json(paired: dict[str, str], monkeypatch) -> None:
-    from roonctl.cli import admin
+    from roonctl import discovery as discovery_module
     from roonctl.discovery import Discovery
 
     cores = [
@@ -49,7 +49,7 @@ def test_discover_command_renders_and_json(paired: dict[str, str], monkeypatch) 
         duration_ms=5,
         hosts_scanned=0,
     )
-    monkeypatch.setattr(admin.discovery, "probe", lambda _wait, **_kwargs: report)
+    monkeypatch.setattr(discovery_module, "probe", lambda _wait, **_kwargs: report)
     code, data, err = json_out(["discover", "--wait", "0.2"], paired)
     assert code == 0, err
     assert data["count"] == 1
