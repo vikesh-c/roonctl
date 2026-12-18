@@ -19,6 +19,9 @@ no background sync. This document explains the pieces and the decisions behind t
 │ playall.py      plan a multi-item play, then execute it      │
 │ filters.py      repeatable --match/--exclude predicates      │
 │ verify.py       read the zone back and prove the effect      │
+│ names.py        fold titles and artists so spellings compare │
+│ catalog.py      read library levels, find the playing track  │
+│ stats.py        library counts read from browse hierarchies  │
 │ watch.py        NDJSON event pump, keepalive and reconnect   │
 ├─────────────────────────────────────────────────────────────┤
 │ client.py       registry handshake, token storage, services  │
@@ -211,6 +214,8 @@ The default gate requires no network beyond loopback and no Roon. Live tests are
   supported for third parties.
 - **No daemon.** One process per command; `watch` is the only long-lived mode.
 - **No retries.** Correctness over convenience in control paths.
+- **The Core only.** roonctl talks to your Roon Core and to nothing else on the network:
+  no outside service, account or key.
 - **JSON by default when piped.** Human output is opt-in with `--human`, so scripts and
   agents get a stable document without extra flags.
 - **Fail loudly on ambiguity.** Candidate lists instead of guesses.

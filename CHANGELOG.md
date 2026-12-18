@@ -4,6 +4,25 @@ All notable changes are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-18
+
+### Added
+
+- `roonctl stats`: library counts (tracks, albums, artists, composers, genres, playlists),
+  the artists you own the most tracks and albums of, and the genre breakdown, read through
+  Roon's browse API from any machine that reaches the Core. It lists what the API cannot
+  give (plays, years, formats) instead of guessing.
+- `roonctl radio-now --zone Z`: start Roon Radio from the library track the zone is playing.
+  The track is found by exact title and artist in the library and the command refuses,
+  rather than guesses, when it is not there or two different tracks fit. It replaces the
+  queue; `--dry-run` shows the plan.
+
+### Notes
+
+- Every 1.0 command, flag, JSON field and exit code is unchanged.
+- `roonctl` talks only to your Roon Core.
+- 952 tests.
+
 ## [1.0.7] - 2026-12-18
 
 ### Fixed

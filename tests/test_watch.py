@@ -107,24 +107,14 @@ def test_watch_detects_a_silent_core_and_exits_3(paired: dict[str, str], core: F
 
 
 def test_watch_reconnects_with_a_fresh_snapshot(paired: dict[str, str], core: FakeRoonCore) -> None:
-    """A dropped link is replaced, re-subscribed and re-snapshotted, then streams again."""
-    process = _watch(
-        [
-            "--json",
-            "watch",
-            "--zone",
-            "Zone One",
-            "--max-events",
-            "3",
-            "--heartbeat",
-            "0",
-            "--keepalive",
-            "0.3",
-            "--ping-timeout",
-            "0.2",
-        ],
-        paired,
-    )
+    """A dropped link is replaced, re-subscribed and re-snapshotted, then streams again.
+
+    The default keepalive is kept on purpose. A closed socket is noticed at once, without
+    any ping, but the replacement handshake must finish inside ``keepalive + ping_timeout``
+    seconds. Short values there turned a slow runner into a ``connection_lost`` exit, so the
+    test would race the clock instead of checking the reconnect.
+    """
+    process = _watch(["--json", "watch", "--zone", "Zone One", "--max-events", "3", "--heartbeat", "0"], paired)
     events: list[dict] = []
     _read_until(process, "snapshot", events)
     core.drop_connections()

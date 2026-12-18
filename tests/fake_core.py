@@ -216,6 +216,51 @@ def _long_tracks() -> list[dict[str, Any]]:
 LONG_TRACKS = _long_tracks()
 
 
+@dataclass(frozen=True)
+class LibraryFixture:
+    """A small, synthetic music library shaped like Roon's browse hierarchies.
+
+    ``tracks`` rows are (title, credits); credits are the comma-separated subtitle Roon
+    prints, performers first. ``genres`` rows are (name, subtitle) with Roon's
+    "N Artists, M Albums" text.
+    """
+
+    tracks: tuple[tuple[str, str], ...]
+    albums: tuple[tuple[str, str], ...]
+    artists: tuple[str, ...]
+    genres: tuple[tuple[str, str], ...] = ()
+    composers: int = 0
+    playlists: int = 0
+
+
+def _library_nodes(library: LibraryFixture) -> dict[str, list[dict[str, Any]]]:
+    """The browse rows for a fixture library, keyed like ``hierarchy_roots``."""
+    tracks = [
+        node(f"lib-track-{index}", title, "action_list", subtitle=credits, children=play_actions(f"act-lib-{index}"))
+        for index, (title, credits) in enumerate(library.tracks)
+    ]
+    albums = [
+        node(f"lib-album-{index}", title, "list", subtitle=artist, children=play_actions(f"act-album-{index}"))
+        for index, (title, artist) in enumerate(library.albums)
+    ]
+    artists = [
+        node(f"lib-artist-{index}", name, "list", subtitle="1 Album") for index, name in enumerate(library.artists)
+    ]
+    genres = [
+        node(f"lib-genre-{index}", name, "list", subtitle=text) for index, (name, text) in enumerate(library.genres)
+    ]
+    composers = [node(f"lib-composer-{index}", f"Composer {index}", "list") for index in range(library.composers)]
+    playlists = [node(f"lib-playlist-{index}", f"Playlist {index}", "list") for index in range(library.playlists)]
+    return {
+        "tracks": tracks,
+        "albums": albums,
+        "artists": artists,
+        "genres": genres,
+        "composers": composers,
+        "playlists": playlists,
+    }
+
+
 def browse_tree() -> list[dict[str, Any]]:
     kob_actions = [
         node("act-kob-play", "Play Now", "action"),
@@ -681,6 +726,9 @@ class FakeRoonCore:
     search_sequences: dict[str, list[list[dict[str, Any]]]] = field(default_factory=dict)
     # Extra rows under Library, for tests that need a level shape no shared tree has.
     extra_library: list[dict[str, Any]] = field(default_factory=list)
+    # A whole synthetic library: replaces the Tracks, Albums, Artists, Genres, Composers
+    # and Playlists levels with these rows.
+    library: LibraryFixture | None = None
     # Registrations to drop by closing the socket, as the Core does to the older of two
     # processes sharing an extension id; the client is expected to retry.
     close_first_registrations: int = 0
@@ -1090,10 +1138,21 @@ class FakeRoonCore:
     def roots(self) -> dict[str, list[dict[str, Any]]]:
         """The browse roots, with any per-test Library rows appended."""
         roots = hierarchy_roots()
+        if self.library is not None:
+            self._apply_library(roots, self.library)
         if self.extra_library:
             library = roots["browse"][0]
             library["children"] = [*library["children"], *copy.deepcopy(self.extra_library)]
         return roots
+
+    @staticmethod
+    def _apply_library(roots: dict[str, list[dict[str, Any]]], library: LibraryFixture) -> None:
+        rows = _library_nodes(library)
+        for child in roots["browse"][0]["children"]:
+            if child["key"] in {"tracks", "albums", "artists", "playlists"}:
+                child["children"] = rows[child["key"]]
+        for hierarchy in ("albums", "artists", "genres", "composers", "playlists"):
+            roots[hierarchy] = rows[hierarchy]
 
     def _browse(self, connection: ServerConnection, request_id: int, body: dict[str, Any]) -> list[bytes]:
         hierarchy = str(body.get("hierarchy") or "browse")

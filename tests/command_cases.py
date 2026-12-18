@@ -7,6 +7,13 @@ committed capture, so a refactor cannot change what a caller sees).
 
 from __future__ import annotations
 
+import copy
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+from .demo_library import DEMO_LIBRARY
+from .fake_core import FakeRoonCore
+
 TRACKS = ["Library", "Long Tracks", "--match-title", "Track 210"]
 
 CASES: dict[str, list[list[str]]] = {
@@ -26,6 +33,8 @@ CASES: dict[str, list[list[str]]] = {
     "composers": [["composers"]],
     "playlists": [["playlists"]],
     "internet-radio": [["internet-radio"]],
+    "stats": [["stats", "--top", "3"]],
+    "radio-now": [["--dry-run", "radio-now", "--zone", "Zone One"]],
     "play": [["--dry-run", "play", "--zone", "Zone One", "--search", "test album"]],
     "play-all": [["--dry-run", "play-all", "--zone", "Zone One", "Library", "Tracks", "--match-title", "Test Title"]],
     "play-radio": [["--dry-run", "play-radio", "--zone", "Zone One", "--search", "test album"]],
@@ -80,6 +89,27 @@ CASES: dict[str, list[list[str]]] = {
     "skill targets": [["skill", "targets"]],
     "skill install": [["--dry-run", "skill", "install", "--target", "hermes"]],
 }
+
+# These commands read the library, so their cases run against the synthetic demo library
+# (and, for radio-now, a zone playing a track from it) instead of the minimal default one.
+LIBRARY_CASES = {"stats", "radio-now"}
+
+
+@contextmanager
+def case_world(command: str, core: FakeRoonCore) -> Iterator[None]:
+    """Give a library-reading case its demo library, then put the shared fake Core back."""
+    if command not in LIBRARY_CASES:
+        yield
+        return
+    zone = core.zone("zone-living")
+    saved = (core.library, copy.deepcopy(zone["now_playing"]))
+    core.library = DEMO_LIBRARY
+    zone["now_playing"]["three_line"] = {"line1": "Karma Police", "line2": "Radiohead", "line3": "OK Computer"}
+    try:
+        yield
+    finally:
+        core.library, zone["now_playing"] = saved
+
 
 # Click groups print help instead of JSON; their leaf commands are covered above.
 GROUPS = {"config", "skill"}

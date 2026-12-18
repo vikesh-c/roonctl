@@ -22,7 +22,7 @@ from roonctl.discovery import Discovery
 from roonctl.skilltargets import PLATFORMS
 from roonctl.sood import CoreAnnouncement
 
-from .command_cases import GOLDEN_CASES
+from .command_cases import GOLDEN_CASES, case_world
 from .fake_core import TOKEN, FakeRoonCore
 from .helpers import run_cli
 
@@ -135,7 +135,10 @@ def capture() -> dict[str, list[str]]:
                     tmp.mkdir()
                     env = _environment(core, base)
                     outputs: list[str] = []
-                    with patch.object(discovery_module, "probe", lambda _wait, **_kwargs: DISCOVERY_REPORT):
+                    with (
+                        patch.object(discovery_module, "probe", lambda _wait, **_kwargs: DISCOVERY_REPORT),
+                        case_world(command, core),
+                    ):
                         for step in steps:
                             args = [part.replace("{tmp}", str(tmp)) for part in step]
                             code, out, err = run_cli(args, env)
