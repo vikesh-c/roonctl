@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 from .fake_core import FakeRoonCore, foreign_search_roots, node, play_actions, search_category
 from .helpers import json_out, run_cli
@@ -376,3 +377,101 @@ def test_play_all_human_output_prints_the_warning(paired: dict[str, str]) -> Non
     )
     assert code == 0, err
     assert "Warning: --exclude-title 'No Such Track' matched no item" in out
+
+
+def _track_level(prefix: str, count: int) -> dict:
+    """A browse level of ``count`` tracks, each with its own action menu."""
+    return node(
+        prefix,
+        "Big Tracks",
+        "list",
+        children=[
+            node(
+                f"{prefix}-{index}",
+                f"Big Track {index:04d}",
+                "action_list",
+                subtitle="Test Artist",
+                children=play_actions(f"act-{prefix}-{index}"),
+            )
+            for index in range(count)
+        ],
+    )
+
+
+def test_play_all_survives_a_core_that_trims_a_large_queue(
+    paired: dict[str, str], core: FakeRoonCore, monkeypatch
+) -> None:
+    """Roon trims the front of an oversized queue while adds arrive quickly.
+
+    The live library-sized run lost rows to that maintenance and then failed
+    verification forever: a queue count can never reach the plan once the Core
+    trims. The run must verify and report the shortfall honestly, not exit 9.
+    """
+    monkeypatch.setattr("roonctl.playall.PLAY_ALL_BATCH_PAUSE", 0.0, raising=False)  # pacing has its own test
+    core.extra_library = [_track_level("big", 250)]
+    core.trim_queue_after = 100
+    core.trim_queue_loss = 2
+    code, data, err = json_out(["play-all", "--zone", "Zone One", "Library", "Big Tracks"], paired)
+    assert code == 0, err
+    assert data["executed"] is True
+    assert data["state_after"] == "playing"
+    titles = core.queue_titles("zone-living")
+    assert len(titles) == 248
+    assert titles[0] == "Big Track 0000"  # the playing row survives the trim
+    assert "Big Track 0001" not in titles
+    assert core.zone("zone-living")["queue_items_remaining"] == 248
+    assert "the Core's queue holds 248 of the 250 planned items; it trimmed 2 itself" in data["warnings"]
+
+
+def test_play_all_fails_when_the_zone_ends_stopped_showing_the_track(
+    paired: dict[str, str], core: FakeRoonCore, monkeypatch
+) -> None:
+    """A stopped zone is not a verified play, even when it still names the track.
+
+    The live incident ended with the zone stopped and the command not saying so.
+    """
+    from roonctl.cli import playall
+
+    monkeypatch.setattr(playall, "PLAY_ALL_PLAY_NOW_TIMEOUT", 0.05)
+    monkeypatch.setattr(playall, "PLAY_ALL_VERIFY_TIMEOUT", 0.05)
+    monkeypatch.setattr(playall, "PLAY_ALL_VERIFY_POLL", 0.01)
+    apply_action = core._apply_browse_action
+
+    def stopped_after(body: dict, action: str, item: dict) -> None:
+        apply_action(body, action, item)
+        core.zone("zone-office")["state"] = "stopped"
+
+    monkeypatch.setattr(core, "_apply_browse_action", stopped_after)
+    core.search_sequences[QUERY] = [_right_roots()]
+    code, _out, err = json_out(["play-all", "--zone", "Office", "--search", QUERY, "--type", "track"], paired)
+    assert code == 9
+    error = json.loads(err)["error"]
+    assert error["code"] == "action_not_verified"
+    assert error["details"]["state"] == "stopped"
+    assert "not playing" in str(error["details"]["missing"])
+
+
+def test_play_all_refuses_an_oversized_selection_before_sending_anything(
+    paired: dict[str, str], core: FakeRoonCore
+) -> None:
+    """Above the safety cap the command fails before a single action leaves."""
+    core.extra_library = [_track_level("huge", 5001)]
+    code, _out, err = json_out(["play-all", "--zone", "Zone One", "Library", "Big Tracks"], paired)
+    assert code == 2
+    error = json.loads(err)["error"]
+    assert error["code"] == "usage"
+    assert "5001 items" in error["message"]
+    assert "--limit 5000" in str(error["hint"])
+    assert core.executed == []
+
+
+def test_play_all_paces_a_multi_burst_run(paired: dict[str, str], core: FakeRoonCore, monkeypatch) -> None:
+    """Queue adds go out in paced bursts, not as fast as the socket allows."""
+    monkeypatch.setattr("roonctl.playall.PLAY_ALL_BATCH_PAUSE", 0.25, raising=False)
+    core.extra_library = [_track_level("paced", 25)]
+    started = time.monotonic()
+    code, _data, err = json_out(["play-all", "--zone", "Zone One", "Library", "Big Tracks"], paired)
+    elapsed = time.monotonic() - started
+    assert code == 0, err
+    # 25 items leave three bursts: two pauses of 0.25 s are guaranteed.
+    assert elapsed >= 0.5

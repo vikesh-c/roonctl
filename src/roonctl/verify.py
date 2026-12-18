@@ -174,22 +174,28 @@ def play_shows(zone: Zone, *, title: str, leaf: bool) -> str | None:
     return None if state == "playing" or line1 else "the zone has not started playing"
 
 
-def queue_grew(zone: Zone, *, before_remaining: int, minimum: int) -> str | None:
-    """What the queue still lacks: at least ``minimum`` more items than before."""
+def queue_grew(zone: Zone, *, before_remaining: int, minimum: int, tolerance: int = 0) -> str | None:
+    """What the queue still lacks: at least ``minimum`` more items than before.
+
+    ``tolerance`` rows may be missing: Roon's own queue maintenance trims the front
+    of an oversized queue while items are added quickly.
+    """
     remaining = int(zone.get("queue_items_remaining") or 0)
-    if remaining - before_remaining >= minimum:
+    if remaining - before_remaining + tolerance >= minimum:
         return None
     return f"the queue grew by {remaining - before_remaining} of {minimum} items"
 
 
-def queue_at_least(zone: Zone, *, minimum: int) -> str | None:
+def queue_at_least(zone: Zone, *, minimum: int, tolerance: int = 0) -> str | None:
     """What the queue still lacks after a replacing play: at least ``minimum`` items.
 
     A Play Now replaces the queue, so growth against the old queue says nothing; the
-    played item plus everything queued after it must be there.
+    played item plus everything queued after it must be there. ``tolerance`` rows may
+    be missing for the same reason as :func:`queue_grew`: the Core trims an oversized
+    queue itself, and that is not the command's failure.
     """
     remaining = int(zone.get("queue_items_remaining") or 0)
-    if remaining >= minimum:
+    if remaining + tolerance >= minimum:
         return None
     return f"the queue holds {remaining} of {minimum} items"
 

@@ -241,3 +241,53 @@ def test_plan_reports_a_filter_that_matched_nothing() -> None:
     plan = plan_play_all(StubBrowser(LEVELS), Level(items=ITEMS), ItemFilter(excludes=(FieldPattern("nobody"),)))  # type: ignore[arg-type]
     assert plan.warnings == ["--exclude 'nobody' matched no item"]
     assert plan.to_dict()["warnings"] == plan.warnings
+
+
+def _track_run(count: int) -> tuple[Any, PlayAllPlan]:
+    """A plan of ``count`` playable tracks, each with its own action menu."""
+    items = [_item(f"k{index}", f"Track {index}", "Artist A") for index in range(count)]
+    levels = {item["item_key"]: _actions(item["item_key"], "Play Now", "Queue") for item in items}
+    browser = StubBrowser(levels)
+    return browser, plan_play_all(browser, Level(items=items), ItemFilter())
+
+
+def test_execute_paces_queue_adds_in_batches() -> None:
+    """A library-sized run must not fire every action as fast as the socket allows."""
+    browser, plan = _track_run(25)
+    sleeps: list[float] = []
+    execute_play_all(browser, plan, zone_or_output_id="zone-1", sleep=sleeps.append)
+    # Bursts of 10: a pause after items 10 and 20, none after the final burst.
+    assert sleeps == [0.5, 0.5]
+    assert len(browser.service.keys) == 25
+    assert browser.service.keys[0] == "k0-play now"
+
+
+def test_execute_does_not_pace_a_run_within_one_burst() -> None:
+    browser, plan = _track_run(10)
+    sleeps: list[float] = []
+    execute_play_all(browser, plan, zone_or_output_id="zone-1", sleep=sleeps.append)
+    assert sleeps == []
+    assert len(browser.service.keys) == 10
+
+
+def test_execute_honours_a_smaller_batch_size() -> None:
+    browser, plan = _track_run(12)
+    sleeps: list[float] = []
+    execute_play_all(browser, plan, zone_or_output_id="zone-1", sleep=sleeps.append, batch_size=5)
+    # Bursts of 5: pauses after items 5 and 10; the run ends inside the last burst.
+    assert sleeps == [0.5, 0.5]
+
+
+def test_plan_refuses_a_selection_above_the_queue_cap() -> None:
+    """Above the cap the command fails before inspecting or acting on a single item."""
+    from roonctl.playall import MAX_QUEUE_ITEMS
+
+    count = MAX_QUEUE_ITEMS + 1
+    items = [_item(f"k{index}", f"Track {index}", "Artist A") for index in range(count)]
+    browser = StubBrowser({})
+    with pytest.raises(UsageError) as excinfo:
+        plan_play_all(browser, Level(items=items), ItemFilter())
+    assert excinfo.value.code == "usage"
+    assert excinfo.value.exit_code == 2
+    assert f"--limit {MAX_QUEUE_ITEMS}" in str(excinfo.value.hint)
+    assert browser.enters == 0
