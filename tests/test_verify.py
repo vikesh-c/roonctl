@@ -45,6 +45,20 @@ def test_queue_minimum_after_a_replacing_play() -> None:
     assert "holds 1 of 2" in str(queue_at_least(_zone("playing", remaining=1), minimum=2))
 
 
+def test_queue_minimum_tolerates_rows_the_core_trimmed() -> None:
+    """Roon trims the front of an oversized queue itself; a few rows short is not a failure."""
+    assert queue_at_least(_zone("playing", remaining=248), minimum=250) is not None
+    assert queue_at_least(_zone("playing", remaining=248), minimum=250, tolerance=2) is None
+    # A queue emptied by something else still fails, tolerance or not.
+    assert queue_at_least(_zone("playing", remaining=1), minimum=250, tolerance=50) is not None
+
+
+def test_queue_growth_tolerates_rows_the_core_trimmed() -> None:
+    zone = _zone("playing", remaining=110)
+    assert "grew by 100 of 105" in str(queue_grew(zone, before_remaining=10, minimum=105))
+    assert queue_grew(zone, before_remaining=10, minimum=105, tolerance=5) is None
+
+
 def test_queue_titles_are_only_asserted_on_a_complete_window() -> None:
     assert queue_holds(["test title", "other track"], ["Other Track"]) is None
     assert queue_holds(["test title"], ["Other Track"]) == "Other Track"

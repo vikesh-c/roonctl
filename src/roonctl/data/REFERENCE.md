@@ -1,4 +1,4 @@
-<!-- roonctl-skill-version: 1.0.6 -->
+<!-- roonctl-skill-version: 1.0.7 -->
 
 # roonctl reference
 

@@ -102,6 +102,19 @@ def _wait_for_play_now(client: RoonClient, zone: ResolvedZone, first: ItemPlan) 
     )
 
 
+def _core_trim_allowance(planned: int) -> int:
+    """Rows the Core may itself trim from a large queue, or 0 for a small one.
+
+    Roon's Server trims the front of a queue it deems oversized while items are
+    added quickly (its log: "queue got oversized. trimming 1 items from start");
+    a library-sized run can end a few rows short of the plan through no fault of
+    the command. Lists of 100 items or fewer keep the strict 1.0.3 count.
+    """
+    if planned <= 100:
+        return 0
+    return min(50, max(2, planned // 100))
+
+
 def _verify_play_all(client: RoonClient, zone: ResolvedZone, plan: PlayAllPlan, before: Zone) -> Zone:
     """Fail unless the zone shows what play-all planned.
 
@@ -117,24 +130,30 @@ def _verify_play_all(client: RoonClient, zone: ResolvedZone, plan: PlayAllPlan, 
     # tracks, so the count is the proof there and the titles would never match.
     appended_titles = [item.title for item in appended if item.leaf]
     started_at = int(before.get("queue_items_remaining") or 0)
+    allowance = _core_trim_allowance(len(playable))
 
     def check(current: Zone, queue: Callable[[], list[str] | None]) -> str | None:
         if first is not None:
             missing = play_shows(current, title=first.title, leaf=first.leaf)
+            if missing is None and str(current.get("state") or "") != "playing":
+                # The command started this playback; a zone that ends stopped or
+                # paused is not a success, even when it still names the track.
+                missing = f"the zone is {current.get('state') or 'unknown'}, not playing"
             if missing is not None:
                 return missing
             # Play Now replaced the queue, so growth against the old one says nothing:
-            # the played item plus everything appended after it must be there.
-            missing = queue_at_least(current, minimum=len(playable))
+            # the played item plus everything appended after it must be there, less
+            # what the Core trimmed itself.
+            missing = queue_at_least(current, minimum=len(playable), tolerance=allowance)
         elif appended:
-            missing = queue_grew(current, before_remaining=started_at, minimum=len(appended))
+            missing = queue_grew(current, before_remaining=started_at, minimum=len(appended), tolerance=allowance)
         else:
             missing = None
         if missing is not None:
             return missing
         return queue_holds(queue(), appended_titles)
 
-    return wait_for_effect(
+    after = wait_for_effect(
         client,
         zone,
         check,
@@ -143,6 +162,16 @@ def _verify_play_all(client: RoonClient, zone: ResolvedZone, plan: PlayAllPlan, 
         timeout=PLAY_ALL_VERIFY_TIMEOUT,
         poll=PLAY_ALL_VERIFY_POLL,
     )
+    if first is not None:
+        # Report the Core's own trimming instead of hiding it behind a pass.
+        remaining = int(after.get("queue_items_remaining") or 0)
+        shortfall = len(playable) - remaining
+        if shortfall > 0:
+            plan.warnings.append(
+                f"the Core's queue holds {remaining} of the {len(playable)} planned items;"
+                f" it trimmed {shortfall} itself"
+            )
+    return after
 
 
 def _load_source(

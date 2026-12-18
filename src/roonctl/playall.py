@@ -20,6 +20,7 @@ inserts immediately after the current track.
 from __future__ import annotations
 
 import random
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
@@ -42,6 +43,18 @@ MODE_ALIASES = {
     "queue": "queue",
     "add next": "add-next",
 }
+
+# Queue adds go out in paced bursts, not as fast as the socket allows: a
+# library-sized play-all fired thousands of browse requests back to back, which
+# stalled the Core (multi-second GC pauses, dropped Cast endpoints) and left the
+# zone stopped. Ten items per burst with a pause between keeps the sustained rate
+# near what a small play-all already proved safe on a real Core.
+PLAY_ALL_BATCH_SIZE = 10
+PLAY_ALL_BATCH_PAUSE = 0.5
+# The largest selection one play-all run may act on. Roon's queue holds 8,000
+# items; staying well under that keeps the Core's own queue maintenance away from
+# the critical path. Above the cap the command refuses before sending anything.
+MAX_QUEUE_ITEMS = 5000
 
 
 def normalize_mode(value: str) -> str | None:
@@ -258,6 +271,11 @@ def plan_play_all(
         (rng or random.SystemRandom()).shuffle(ordered)
     if limit is not None:
         ordered = ordered[:limit]
+    if len(ordered) > MAX_QUEUE_ITEMS:
+        raise UsageError(
+            f"play-all selected {len(ordered)} items; one run may act on at most {MAX_QUEUE_ITEMS}",
+            hint=f"pass --limit {MAX_QUEUE_ITEMS} or fewer, or narrow the filters",
+        )
     plans: list[ItemPlan] = []
     for index, item in enumerate(ordered):
         wanted = first_action if (mode == "play-now-then-queue" and index == 0) else rest_action
@@ -354,12 +372,20 @@ def execute_play_all(
     *,
     zone_or_output_id: str,
     first_landed: Callable[[], None] | None = None,
+    batch_size: int | None = None,
+    batch_pause: float | None = None,
+    sleep: Callable[[float], None] | None = None,
 ) -> PlayAllPlan:
     """Send the planned actions in order; a Core refusal raises and stops the run.
 
     Action keys only work while their own menu is open, so each item is entered again
     from the source list immediately before its action is selected. Selecting an action
     puts the Core back on the source list, which keeps the next item key valid.
+
+    Items go out in paced bursts of ``batch_size`` (default ``PLAY_ALL_BATCH_SIZE``)
+    with ``batch_pause`` seconds (default ``PLAY_ALL_BATCH_PAUSE``) between bursts:
+    a Core taking thousands of action selections as fast as the socket allows stalls
+    and can drop endpoints. A run within a single burst is not paused.
 
     ``first_landed`` runs after the replacing Play Now is accepted and before anything
     is queued. A Core under load can commit Play Now's queue replacement after later
@@ -383,6 +409,10 @@ def execute_play_all(
             details={"item": plan.items[0].to_dict()},
         )
     order = list(reversed(usable)) if plan.mode == "add-next" else usable
+    size = PLAY_ALL_BATCH_SIZE if batch_size is None else max(1, batch_size)
+    pause = PLAY_ALL_BATCH_PAUSE if batch_pause is None else batch_pause
+    nap = time.sleep if sleep is None else sleep
+    total = len(order)
     for index, item in enumerate(order):
         if item.action_key is None:
             raise UnsupportedError(
@@ -427,6 +457,8 @@ def execute_play_all(
         browser.depth = source_depth
         if index == 0 and plan.mode == "play-now-then-queue" and first_landed is not None:
             first_landed()
+        if pause > 0 and index + 1 < total and (index + 1) % size == 0:
+            nap(pause)
     return plan
 
 

@@ -690,6 +690,14 @@ class FakeRoonCore:
     # Accept browse play/queue actions but leave the zone untouched, as a Core that
     # dropped the action does.
     ignore_browse_play: bool = False
+    # Roon's Server trims the front of an oversized queue while items are added
+    # quickly ("queue got oversized. trimming 1 items from start"). With this set,
+    # the add that pushes a zone's queue past ``trim_queue_after`` rows drops
+    # ``trim_queue_loss`` rows from the front (never the now-playing row), once per
+    # zone: the net effect the 2,572-item run showed, a few rows lost to the Core's
+    # own queue maintenance.
+    trim_queue_after: int | None = None
+    trim_queue_loss: int = 1
 
     def __post_init__(self) -> None:
         self._tasks: set[asyncio.Task[None]] = set()
@@ -706,6 +714,8 @@ class FakeRoonCore:
         self._entered_from: dict[int, int] = {}
         # Per-zone queue contents, so a queued item is readable back like a real queue.
         self._queues: dict[str, list[dict[str, Any]]] = {}
+        # Zones whose oversized-queue trim has already fired, so it fires once each.
+        self._trimmed_zones: set[str] = set()
 
     # -- lifecycle ----------------------------------------------------------
 
@@ -1231,6 +1241,23 @@ class FakeRoonCore:
             else:
                 entries.append(entry)
                 zone["queue_items_remaining"] = int(zone.get("queue_items_remaining") or 0) + 1
+                self._trim_oversized_queue(zone_id, entries, zone)
+
+    def _trim_oversized_queue(self, zone_id: str, entries: list[dict[str, Any]], zone: dict[str, Any]) -> None:
+        """Drop rows from the front of a queue that just grew past the trim point.
+
+        Roon's own queue maintenance does this while adds arrive quickly; the
+        now-playing row stays, and each zone trims once.
+        """
+        after = self.trim_queue_after
+        if after is None or zone_id in self._trimmed_zones or len(entries) <= after:
+            return
+        self._trimmed_zones.add(zone_id)
+        for _ in range(self.trim_queue_loss):
+            if len(entries) <= 1:
+                break
+            entries.pop(1)
+        zone["queue_items_remaining"] = len(entries)
 
     def _load(self, connection: ServerConnection, request_id: int, body: dict[str, Any]) -> bytes:
         level = self._level(connection)

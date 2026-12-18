@@ -92,7 +92,7 @@ pipx install roonctl
 From the repository (pin a release tag; `main` tracks unreleased code):
 
 ```console
-uv tool install "git+https://github.com/vikesh-c/roonctl.git@v1.0.6"
+uv tool install "git+https://github.com/vikesh-c/roonctl.git@v1.0.7"
 ```
 
 Or run the installer, which uses `uv tool` and can also install the bundled agent

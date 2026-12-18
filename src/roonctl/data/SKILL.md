@@ -1,7 +1,7 @@
 ---
 name: roonctl
 description: Use when controlling Roon (zones, playback, volume, browsing, queue, live events) from the command line or an agent.
-version: 1.0.6
+version: 1.0.7
 ---
 
 # roonctl
@@ -11,7 +11,7 @@ forces it); `--compact` prints one line, `--terse` drops null and empty fields,
 `--dry-run` previews changes. Errors print `{"error": {...}}` on stderr and exit
 non-zero.
 
-<!-- roonctl-skill-version: 1.0.6 -->
+<!-- roonctl-skill-version: 1.0.7 -->
 
 ## Setup
 

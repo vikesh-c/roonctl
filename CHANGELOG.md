@@ -4,6 +4,37 @@ All notable changes are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.0.7] - 2026-12-18
+
+### Fixed
+
+- `play-all` of a list of thousands of items no longer floods the Core: queue
+  additions go out in paced bursts of 10 with a half-second pause between bursts
+  (about 20 items per second) instead of as fast as the socket allows. The
+  unpaced burst stalled the Core for seconds, dropped Cast endpoints and left
+  the zone stopped. A run within a single burst is not paused.
+- `play-all` verification no longer fails forever when the Core trims its own
+  oversized queue while items are added quickly. A plan above 100 items
+  tolerates the Core's own trimming, up to 2% of the plan and at most 50 rows,
+  and reports what the Core kept as a warning instead of exiting with
+  `action_not_verified`. Plans of 100 items or fewer keep the strict 1.0.3
+  count.
+- A `play-now-then-queue` run now fails verification when the zone ends stopped
+  or paused, even when it still shows the planned track: a stopped zone is not
+  a verified play, and the command says so.
+
+### Added
+
+- `play-all` refuses a selection above 5,000 items before sending any action.
+  Roon's queue holds 8,000 items; the error names the selection size and hints
+  at `--limit` or narrower filters.
+
+### Notes
+
+- 850 tests. Regression coverage for all of the above runs on the fake Core,
+  including a Core that trims a large queue the way Roon's own maintenance
+  does.
+
 ## [1.0.6] - 2026-12-17
 
 ### Changed
