@@ -92,7 +92,7 @@ pipx install roonctl
 From the repository (pin a release tag; `main` tracks unreleased code):
 
 ```console
-uv tool install "git+https://github.com/vikesh-c/roonctl.git@v1.0.7"
+uv tool install "git+https://github.com/vikesh-c/roonctl.git@v1.1.0"
 ```
 
 Or run the installer, which uses `uv tool` and can also install the bundled agent
@@ -204,6 +204,7 @@ Run `roonctl commands --json` for the machine-readable tree, or
 | Media | `art`, `image` (both support `--original`) |
 | Live | `watch` |
 | Items | `action` (run any named browse action on an item) |
+| Discover | `stats`, `radio-now` |
 | Agent | `commands`, `schema`, `skill` (`show`, `path`, `targets`, `install`) |
 
 Every state-changing command supports `--dry-run`, which prints the exact request it
@@ -224,6 +225,12 @@ roonctl play --zone "Zone One" --search "album title" --type album
 
 # Queue a filtered set without touching the current queue
 roonctl play-all --zone "Zone One" Library Albums --match-field subtitle --match "Artist Name" --action queue
+
+# Library counts, top artists and genres (Roon API only)
+roonctl stats --top 5
+
+# Start Roon Radio from the library track playing now (replaces the queue)
+roonctl radio-now --zone "Zone One" --dry-run
 
 # Stream events as NDJSON
 roonctl watch --zone "Zone One" --duration 60 --json
@@ -396,7 +403,9 @@ not worked around with unsupported protocols.
   `--match-title`/`--match-subtitle` to act on "my liked X".
 - **Radio cannot start from the now-playing object**: the transport API has no radio
   method and `now_playing` is text-only. `play-radio` uses the `Start Radio` action on a
-  resolved browse item, which is the only radio primitive the API offers.
+  resolved browse item, which is the only radio primitive the API offers; `radio-now`
+  finds the playing track in the library by title and lead artist first and refuses
+  when it cannot pick exactly one.
 - The API does not expose the signal path (bit depth, sample rate, DSP), lyrics, Focus
   filters, or browse-side sort/filter. roonctl filters locally after reading a level.
 - Roon **profiles cannot be switched** through the API. roonctl profiles are CLI
@@ -409,6 +418,8 @@ not worked around with unsupported protocols.
 - Extension registration requires the one-time **Enable** tap in Roon. There is no
   headless pairing.
 - Image fetch returns the bytes the Core provides; roonctl does not upscale or cache.
+- There are **no play counts, years or file formats** in the API. `stats` counts what the
+  browse hierarchies list and says what it cannot.
 
 ## Development
 

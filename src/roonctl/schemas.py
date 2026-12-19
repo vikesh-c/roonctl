@@ -281,6 +281,94 @@ PLAY_ALL: dict[str, object] = {
     "additionalProperties": True,
 }
 
+_LIBRARY_ROW: dict[str, object] = {
+    "type": "object",
+    "properties": {
+        "title": {"type": ["string", "null"]},
+        "subtitle": {"type": ["string", "null"]},
+    },
+    "additionalProperties": True,
+}
+
+LIBRARY_STATS: dict[str, object] = {
+    "type": "object",
+    "required": ["counts", "top_artists_by_tracks", "top_artists_by_albums", "genres", "top", "unavailable"],
+    "properties": {
+        "counts": {
+            "type": "object",
+            "required": ["tracks", "albums", "artists", "composers", "genres", "playlists"],
+            "properties": {
+                name: {"type": "integer", "minimum": 0}
+                for name in ("tracks", "albums", "artists", "composers", "genres", "playlists")
+            },
+            "additionalProperties": False,
+        },
+        "top_artists_by_tracks": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["artist", "tracks"],
+                "properties": {"artist": {"type": "string"}, "tracks": {"type": "integer"}},
+                "additionalProperties": True,
+            },
+        },
+        "top_artists_by_albums": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["artist", "albums"],
+                "properties": {"artist": {"type": "string"}, "albums": {"type": "integer"}},
+                "additionalProperties": True,
+            },
+        },
+        "genres": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["name", "artists", "albums"],
+                "properties": {
+                    "name": {"type": "string"},
+                    "artists": {"type": ["integer", "null"]},
+                    "albums": {"type": ["integer", "null"]},
+                },
+                "additionalProperties": True,
+            },
+        },
+        "top": {"type": "integer", "minimum": 1},
+        "unavailable": {"type": "array", "items": {"type": "string"}},
+        "warnings": {"type": "array", "items": {"type": "string"}},
+    },
+    "additionalProperties": True,
+}
+
+RADIO_NOW: dict[str, object] = {
+    "type": "object",
+    "required": ["zone", "seed", "copies", "replaces_queue", "item", "action", "executed", "dry_run"],
+    "properties": {
+        "zone": {"type": "object"},
+        "seed": {
+            "type": "object",
+            "required": ["title", "artist", "library"],
+            "properties": {
+                "title": {"type": "string"},
+                "artist": {"type": ["string", "null"]},
+                "library": _LIBRARY_ROW,
+            },
+            "additionalProperties": True,
+        },
+        "copies": {"type": "integer", "minimum": 1},
+        "replaces_queue": {"type": "boolean"},
+        "item": {"type": "string"},
+        "item_key": {"type": ["string", "null"]},
+        "action": {"type": "string"},
+        "executed": {"type": "boolean"},
+        "dry_run": {"type": "boolean"},
+        "available_actions": {"type": "array", "items": {"type": "string"}},
+        "warnings": {"type": "array", "items": {"type": "string"}},
+    },
+    "additionalProperties": True,
+}
+
 ERROR: dict[str, object] = {
     "type": "object",
     "required": ["code", "message", "exit_code"],
@@ -363,6 +451,8 @@ SCHEMAS: dict[str, dict[str, object]] = {
         "additionalProperties": True,
     },
     "play_all": PLAY_ALL,
+    "library_stats": LIBRARY_STATS,
+    "radio_now": RADIO_NOW,
     "volume": {
         "type": "object",
         "required": ["zone", "outputs", "dry_run"],

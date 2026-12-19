@@ -312,6 +312,19 @@ COMMANDS: dict[str, CommandSpec] = {
             "roonctl watch --outputs --duration 30 --json",
         ),
     ),
+    # library reads
+    "stats": CommandSpec(
+        "Library counts, top artists by tracks and albums, and genre breakdown, read through the browse API.",
+        output="library_stats",
+        examples=("roonctl stats", "roonctl stats --top 5 --compact"),
+    ),
+    "radio-now": CommandSpec(
+        "Start Roon Radio from the playing track, matched in the library by title and artist (replaces the queue).",
+        changes_state=True,
+        dry_run=True,
+        output="radio_now",
+        examples=("roonctl radio-now --zone Office --dry-run", "roonctl radio-now --zone Office"),
+    ),
     # introspection and setup
     "config": CommandSpec("Show or edit multi-Core and profile configuration.", output="config"),
     "config show": CommandSpec("Show the effective configuration (never tokens).", output="config"),

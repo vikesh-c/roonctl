@@ -1,4 +1,4 @@
-<!-- roonctl-skill-version: 1.0.7 -->
+<!-- roonctl-skill-version: 1.1.0 -->
 
 # roonctl reference
 
@@ -223,6 +223,54 @@ valid in a later process. Use `play`, `play-radio`, `action` or `play-all` with
 items share a title, use the field filters and `--index` described above instead of
 trying to carry a key between processes.
 
+## Transport, zone and config commands
+
+The commands the sections above do not show, so an agent can find them without
+`commands --json`. They take the global flags above, and the state-changing ones take
+`--dry-run`.
+
+```bash
+roonctl pause --zone Office                  # also: playpause, stop, previous
+roonctl pause-all                            # every zone, one request; --zone cannot narrow it
+roonctl auto-radio on --zone Office          # on, off or toggle Roon Radio's continuation
+roonctl standby --output Desk                # also: toggle-standby, convenience-switch
+roonctl config show                          # effective config, never tokens
+roonctl config path                          # config and token file paths
+roonctl config init                          # empty config file; refuses to overwrite one
+roonctl config core list                     # also: config core add NAME --host HOST, config core use NAME, config core remove NAME
+roonctl config profile list                  # also: config profile add NAME, config profile use NAME, config profile remove NAME
+roonctl skill path                           # path of the bundled SKILL.md
+```
+
+## Discover: stats, radio-now
+
+Two commands that answer "what is in my library" and "play more like this". Both talk
+only to the Core.
+
+```bash
+roonctl stats --json                     # --top N (default 10)
+roonctl radio-now --zone Office --dry-run
+```
+
+**`stats`** reads Roon's browse hierarchies once each, so it works from any machine that
+reaches the Core. It reports counts of tracks, albums, artists, composers, genres and
+playlists; the artists you own the most tracks and albums of (`--top N`); and the genre
+breakdown. A track counts toward its first credit (Roon lists performers first), a name
+with commas (`Earth, Wind & Fire`) is read as one artist when the library owns it, and
+`Various Artists` counts as an album artist. Roon's API has no plays, years or file
+formats, so `unavailable` lists them and none is guessed.
+
+**`radio-now`** starts Roon Radio from the track the zone is playing. It reads the zone's
+now-playing title and artist, finds the one library track with that title (case,
+punctuation and remaster labels ignored; an identical title wins over a folded one)
+whose first credit is the playing artist and that credits the rest of the artist line,
+and runs its `Start Radio` action; no Core-wide search is used. A song that only credits
+the artist as a writer or producer does not match, and identical rows are copies (the
+first is used, with a warning). A streamed track, or two different library tracks that
+both fit, exits 5 (`now_not_resolvable`) or 6 (`ambiguous_now_playing`) instead of
+guessing; use `play-radio --search` for those. It **replaces the zone's queue**: run
+`--dry-run` first.
+
 ## Watch
 
 ```bash
@@ -274,7 +322,10 @@ Read `error.code` and `error.hint`; both are stable. Common fixes: `zone_require
   on "my liked X". No library add/like method exists for any client.
 - Radio cannot be started from the now-playing object: `transport` has no radio method
   and `now_playing` is text-only. The only radio primitive is the `Start Radio` action
-  on a browse item, which `play-radio` uses after resolving a path or search hit.
+  on a browse item, which `play-radio` uses after resolving a path or search hit, and
+  `radio-now` after finding the playing track in the library.
+- The API has no play counts, years, file formats or credits beyond the track's subtitle,
+  so `stats` cannot report them.
 - The API does not expose the signal path (bit depth, sample rate, DSP), lyrics, Focus
   filters, or browse-side sort/filter. roonctl filters locally after reading a level.
 - Roon does not acknowledge `play_from_here`: no COMPLETE and no CONTINUE, though the

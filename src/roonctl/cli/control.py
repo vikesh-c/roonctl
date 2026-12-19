@@ -142,7 +142,7 @@ def _selector(
     return ItemSelector(item_filter=item_filter, index=index)
 
 
-def _verify_action_effect(
+def verify_action_effect(
     client: RoonClient,
     zone: ResolvedZone,
     *,
@@ -193,7 +193,7 @@ def _verify_search_effect(
 ) -> None:
     """Fail unless the Core's zone shows the effect the plan promised."""
     action = str(plan.action.get("title") or "")
-    _verify_action_effect(
+    verify_action_effect(
         client,
         zone,
         action=action,
@@ -310,7 +310,7 @@ def play(
         )
         outcome.warnings.extend(warnings)
         if not state.dry_run:
-            _verify_action_effect(
+            verify_action_effect(
                 client,
                 zone,
                 action=outcome.action,
@@ -378,7 +378,7 @@ def play_radio(
         )
         outcome.warnings.extend(warnings)
         if not state.dry_run:
-            _verify_action_effect(
+            verify_action_effect(
                 client,
                 zone,
                 action=outcome.action,
@@ -440,7 +440,7 @@ def action(
         )
         outcome.warnings.extend(warnings)
         if not state.dry_run:
-            _verify_action_effect(
+            verify_action_effect(
                 client,
                 zone,
                 action=outcome.action,

@@ -352,3 +352,83 @@ def test_the_skill_quick_start_stays_short_and_points_at_the_reference() -> None
         assert section in reference
     for flag in ("--compact", "--terse"):
         assert flag in skill and flag in reference
+
+
+def _registry_paths() -> list[tuple[str, ...]]:
+    """Every command and group in the registry (`commands --json`), as word tuples."""
+    code, out, err = run_cli(["commands", "--json"], {})
+    assert code == 0, err
+    return [tuple(entry["path"].split()) for entry in json.loads(out)["commands"]]
+
+
+def _mentions(text: str, phrase: str, *, lead: str = "") -> bool:
+    """Whether ``phrase`` appears as whole words, after ``lead`` when one is given."""
+    return re.search(rf"{lead}(?<![\w-]){re.escape(phrase)}(?![\w-])", text) is not None
+
+
+def _readme_rows(readme: str) -> list[set[str]]:
+    """The backticked names in each row of the README command table."""
+    table = readme.split("\n## Commands\n", 1)[1].split("\n### ", 1)[0]
+    rows = [line for line in table.splitlines() if line.startswith("|")]
+    return [set(re.findall(r"`([a-z][a-z-]*)`", row)) for row in rows[2:]]
+
+
+def readme_table_gaps(readme: str, paths: list[tuple[str, ...]]) -> list[str]:
+    """Commands the README table omits: each top-level name, and a group's direct children.
+
+    A child must sit in its parent's row, so `path` under `config` cannot be satisfied
+    by `skill path`. Deeper levels (`config core add`) are the reference's job.
+    """
+    rows = _readme_rows(readme)
+    gaps: list[str] = []
+    for path in (p for p in paths if len(p) <= 2):
+        row = next((names for names in rows if path[0] in names), None)
+        if row is None or path[-1] not in row:
+            gaps.append(" ".join(path))
+    return gaps
+
+
+def reference_gaps(reference: str, paths: list[tuple[str, ...]]) -> list[str]:
+    """Commands the agent reference never names in full (`config core add`)."""
+    return [" ".join(path) for path in paths if not _mentions(reference, " ".join(path))]
+
+
+# The commands the quick start exists to route an agent to; the rest live in REFERENCE.md.
+SKILL_ROUTES = [
+    *("discover", "pair", "status", "commands", "zones", "browse", "search", "play", "play-radio", "play-all"),
+    *("action", "volume", "transfer", "watch", "stats", "radio-now", "config core add", "skill show"),
+]
+
+
+def skill_gaps(skill: str, routes: list[str]) -> list[str]:
+    """Routed commands the skill neither runs (`roonctl radio-now`) nor names in code (`play-all`)."""
+    return [route for route in routes if not _mentions(skill, route, lead="(?:roonctl |`)")]
+
+
+def test_every_command_is_in_the_readme_table_and_the_reference() -> None:
+    paths = _registry_paths()
+    assert ("radio-now",) in paths and ("config", "core", "add") in paths
+    assert readme_table_gaps(_read("README.md"), paths) == []
+    assert reference_gaps(_read("src/roonctl/data/REFERENCE.md"), paths) == []
+
+
+def test_the_skill_names_every_command_it_routes_to() -> None:
+    registered = {" ".join(path) for path in _registry_paths()}
+    assert set(SKILL_ROUTES) <= registered, "SKILL_ROUTES names a command that does not exist"
+    assert skill_gaps(_read("src/roonctl/data/SKILL.md"), SKILL_ROUTES) == []
+
+
+def _without_lines(text: str, marker: str) -> str:
+    return "\n".join(line for line in text.splitlines() if marker not in line)
+
+
+def test_the_docs_checks_catch_a_deleted_mention() -> None:
+    """The README `Discover` and `Media` rows and the skill's `radio-now` lines must matter."""
+    paths = _registry_paths()
+    readme = _read("README.md")
+    assert readme_table_gaps(_without_lines(readme, "| Discover |"), paths) == ["stats", "radio-now"]
+    assert readme_table_gaps(_without_lines(readme, "| Media |"), paths) == ["art", "image"]
+    assert skill_gaps(_without_lines(_read("src/roonctl/data/SKILL.md"), "radio-now"), SKILL_ROUTES) == ["radio-now"]
+    reference = _read("src/roonctl/data/REFERENCE.md")
+    assert reference_gaps(reference.replace("roonctl auto-radio", "roonctl"), paths) == ["auto-radio"]
+    assert reference_gaps(reference.replace("config core remove NAME", ""), paths) == ["config core remove"]

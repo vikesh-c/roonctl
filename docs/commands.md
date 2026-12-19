@@ -908,6 +908,27 @@ Options:
   --help                 Show this message and exit.
 ```
 
+## `roonctl radio-now`
+
+Start Roon Radio from the playing track, matched in the library by title and artist (replaces the queue).
+
+Output schema: `radio_now` · changes state · supports `--dry-run`
+
+```text
+Usage: roonctl radio-now [OPTIONS]
+
+  Start Roon Radio from the track the zone is playing now (replaces the
+  queue).
+
+  The playing track is looked up in the library by title (ignoring case,
+  punctuation and remaster labels) and lead artist. If it is not there (a
+  streamed track), or two different library tracks fit, the command refuses
+  instead of guessing. Use --dry-run to see the plan first.
+
+Options:
+  --help  Show this message and exit.
+```
+
 ## `roonctl resume`
 
 Resume playback in a paused zone (transport control play).
@@ -1076,6 +1097,27 @@ Options:
   --output TEXT
   --control-key TEXT  Source-control key; omit to address all source controls.
   --help              Show this message and exit.
+```
+
+## `roonctl stats`
+
+Library counts, top artists by tracks and albums, and genre breakdown, read through the browse API.
+
+Output schema: `library_stats` · read-only
+
+```text
+Usage: roonctl stats [OPTIONS]
+
+  Library counts, top artists and genres, read through Roon's browse API.
+
+  Counts tracks, albums, artists, composers, genres and playlists, ranks the
+  artists you own most tracks and albums of, and lists the genre breakdown.
+  Roon's API does not expose plays, years or file formats, so those are never
+  reported. Works from any machine that can reach the Core.
+
+Options:
+  --top INTEGER RANGE  Rows in each top list.  [default: 10; 1<=x<=100]
+  --help               Show this message and exit.
 ```
 
 ## `roonctl status`

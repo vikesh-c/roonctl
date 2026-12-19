@@ -94,8 +94,20 @@ LAZY_COMMANDS: dict[str, str] = {
     "art": "media",
     "image": "media",
     "skill": "skillcmd",
+    # library reads
+    "stats": "library",
+    "radio-now": "library",
 }
-LAZY_MODULES: tuple[str, ...] = ("admin", "control", "live", "media", "playall", "read", "skillcmd")
+LAZY_MODULES: tuple[str, ...] = (
+    "admin",
+    "control",
+    "live",
+    "media",
+    "playall",
+    "read",
+    "skillcmd",
+    "library",
+)
 
 
 class _LazyCommands(MutableMapping[str, click.Command]):

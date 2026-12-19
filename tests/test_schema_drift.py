@@ -17,7 +17,7 @@ from roonctl.schemas import SCHEMAS
 from roonctl.sood import CoreAnnouncement
 from roonctl.spec import COMMANDS
 
-from .command_cases import CASES, GROUPS, TRACKS
+from .command_cases import CASES, GROUPS, TRACKS, case_world
 from .fake_core import FakeRoonCore
 from .helpers import json_out, run_cli
 
@@ -83,7 +83,9 @@ def test_every_command_has_a_schema_case() -> None:
 
 
 @pytest.mark.parametrize("command", sorted(CASES))
-def test_every_command_output_matches_its_schema(command: str, paired: dict[str, str], tmp_path, monkeypatch) -> None:
+def test_every_command_output_matches_its_schema(
+    command: str, paired: dict[str, str], core: FakeRoonCore, tmp_path, monkeypatch
+) -> None:
     """Run the command against the fake Core and validate the exact bytes on stdout."""
     if command == "discover":
         from roonctl import discovery as discovery_module
@@ -107,14 +109,15 @@ def test_every_command_output_matches_its_schema(command: str, paired: dict[str,
         monkeypatch.setattr(discovery_module, "probe", lambda _wait, **_kwargs: report)
     steps = [[part.replace("{tmp}", str(tmp_path)) for part in step] for step in CASES[command]]
     data: object = None
-    for step in steps:
-        if command == "watch":
-            code, out, err = run_cli(step, paired)
-            lines = [line for line in out.splitlines() if line.strip()]
-            data = json.loads(lines[-1]) if lines else None
-        else:
-            code, data, err = json_out(step, paired)
-        assert code == 0, f"{command}: {err}"
+    with case_world(command, core):
+        for step in steps:
+            if command == "watch":
+                code, out, err = run_cli(step, paired)
+                lines = [line for line in out.splitlines() if line.strip()]
+                data = json.loads(lines[-1]) if lines else None
+            else:
+                code, data, err = json_out(step, paired)
+            assert code == 0, f"{command}: {err}"
     _check(COMMANDS[command].output, data)
 
 
