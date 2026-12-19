@@ -910,7 +910,7 @@ Options:
 
 ## `roonctl radio-now`
 
-Start Roon Radio from the track the zone is playing now, found exactly in the library (replaces the queue).
+Start Roon Radio from the playing track, matched in the library by title and artist (replaces the queue).
 
 Output schema: `radio_now` · changes state · supports `--dry-run`
 
@@ -920,10 +920,10 @@ Usage: roonctl radio-now [OPTIONS]
   Start Roon Radio from the track the zone is playing now (replaces the
   queue).
 
-  The playing track is found in the library by exact title and artist; if it
-  cannot be found exactly (a streamed track, or two different library tracks
-  match) the command refuses instead of guessing. Use --dry-run to see the
-  plan first.
+  The playing track is looked up in the library by title (ignoring case,
+  punctuation and remaster labels) and lead artist. If it is not there (a
+  streamed track), or two different library tracks fit, the command refuses
+  instead of guessing. Use --dry-run to see the plan first.
 
 Options:
   --help  Show this message and exit.

@@ -13,15 +13,17 @@ All notable changes are recorded here. The format follows
   Roon's browse API from any machine that reaches the Core. It lists what the API cannot
   give (plays, years, formats) instead of guessing.
 - `roonctl radio-now --zone Z`: start Roon Radio from the library track the zone is playing.
-  The track is found by exact title and artist in the library and the command refuses,
-  rather than guesses, when it is not there or two different tracks fit. It replaces the
-  queue; `--dry-run` shows the plan.
+  The track is found in the library by its title (ignoring case, punctuation and remaster
+  labels, but not `(With You)`-style subtitles) and its lead artist: a streamed song that only
+  credits the artist as a writer does not match. The command refuses, rather than guesses,
+  when the track is not there or two different tracks fit, and warns when identical rows
+  mean the first was used. It replaces the queue; `--dry-run` shows the plan.
 
 ### Notes
 
 - Every 1.0 command, flag, JSON field and exit code is unchanged.
 - `roonctl` talks only to your Roon Core.
-- 952 tests.
+- 966 tests.
 
 ## [1.0.7] - 2026-12-18
 

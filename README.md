@@ -404,7 +404,8 @@ not worked around with unsupported protocols.
 - **Radio cannot start from the now-playing object**: the transport API has no radio
   method and `now_playing` is text-only. `play-radio` uses the `Start Radio` action on a
   resolved browse item, which is the only radio primitive the API offers; `radio-now`
-  finds the playing track in the library first and refuses when it cannot do so exactly.
+  finds the playing track in the library by title and lead artist first and refuses
+  when it cannot pick exactly one.
 - The API does not expose the signal path (bit depth, sample rate, DSP), lyrics, Focus
   filters, or browse-side sort/filter. roonctl filters locally after reading a level.
 - Roon **profiles cannot be switched** through the API. roonctl profiles are CLI

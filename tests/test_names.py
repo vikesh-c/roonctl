@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from roonctl.names import credit_position, fold_artist, fold_title, split_credits
+from roonctl.names import fold_artist, fold_title, plain_title, split_credits
 
 
 @pytest.mark.parametrize(
@@ -116,21 +116,6 @@ def test_split_credits(credits: str | None, expected: tuple[str, ...]) -> None:
     assert split_credits(credits) == expected
 
 
-def test_a_name_with_commas_is_found_across_credits() -> None:
-    credits = split_credits("Earth, Wind & Fire, Maurice White")
-    assert credit_position(fold_artist("Earth, Wind & Fire"), credits) == 0
-    assert credit_position(fold_artist("Maurice White"), credits) == 2
-
-
-def test_credit_position_is_none_for_a_stranger() -> None:
-    assert credit_position("oasis", split_credits("Ryan Adams, Noel Gallagher")) is None
-    assert credit_position("oasis", ()) is None
-
-
-def test_credit_position_reports_the_first_credit() -> None:
-    assert credit_position("oasis", split_credits("Noel Gallagher, Oasis")) == 1
-
-
 def test_stacked_packaging_suffixes_are_all_dropped() -> None:
     assert fold_title("Song - Remastered - Mono") == "song"
     assert fold_title("Song - Live - Remastered 2011 - Explicit") == "song live"
@@ -159,3 +144,13 @@ def test_hostile_input_is_folded_in_linear_time(hostile: str) -> None:
     fold_title(hostile)
     split_credits(hostile)
     assert time.perf_counter() - start < 2.0
+
+
+def test_a_with_subtitle_is_part_of_the_title() -> None:
+    assert fold_title("Forever (With You)") == "forever with you"
+    assert fold_title("Stay (With Me)") == "stay with me"
+
+
+def test_plain_title_folds_only_case_and_whitespace() -> None:
+    assert plain_title("Forever\u00a0 (With  You)") == "forever (with you)"
+    assert plain_title("Wonderwall - Remastered") == "wonderwall - remastered"

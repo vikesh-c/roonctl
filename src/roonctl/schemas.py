@@ -286,7 +286,6 @@ _LIBRARY_ROW: dict[str, object] = {
     "properties": {
         "title": {"type": ["string", "null"]},
         "subtitle": {"type": ["string", "null"]},
-        "copies": {"type": "integer", "minimum": 1},
     },
     "additionalProperties": True,
 }
@@ -337,13 +336,14 @@ LIBRARY_STATS: dict[str, object] = {
         },
         "top": {"type": "integer", "minimum": 1},
         "unavailable": {"type": "array", "items": {"type": "string"}},
+        "warnings": {"type": "array", "items": {"type": "string"}},
     },
     "additionalProperties": True,
 }
 
 RADIO_NOW: dict[str, object] = {
     "type": "object",
-    "required": ["zone", "seed", "resolved_by", "replaces_queue", "item", "action", "executed", "dry_run"],
+    "required": ["zone", "seed", "copies", "replaces_queue", "item", "action", "executed", "dry_run"],
     "properties": {
         "zone": {"type": "object"},
         "seed": {
@@ -356,7 +356,6 @@ RADIO_NOW: dict[str, object] = {
             },
             "additionalProperties": True,
         },
-        "resolved_by": {"type": "string", "enum": ["library"]},
         "copies": {"type": "integer", "minimum": 1},
         "replaces_queue": {"type": "boolean"},
         "item": {"type": "string"},

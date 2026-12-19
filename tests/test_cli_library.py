@@ -108,7 +108,48 @@ def test_stats_human_view(paired: dict[str, str], library: FakeRoonCore) -> None
     assert code == 0, err
     assert out.startswith("Library: 17 tracks, 6 albums, 7 artists, 40 composers, 3 genres, 2 playlists")
     assert "Most tracks:\n  Oasis: 6" in out
+    assert "Genres:\n  Pop/Rock: 6 artists, 5 albums\n  R&B: 1 artist, 1 album\n  Odd\n" in out
+    assert "1 genre," not in out and "2 playlists" in out
     assert "Not available from Roon's API: plays, years, formats" in out
+
+
+def test_stats_human_view_uses_the_singular_for_one(paired: dict[str, str], core: FakeRoonCore) -> None:
+    core.library = LibraryFixture(tracks=(("A", "B"),), albums=(), artists=("B",), playlists=1)
+    code, out, err = run_cli(["--human", "stats"], paired)
+    assert code == 0, err
+    assert out.startswith("Library: 1 track, 0 albums, 1 artist, 0 composers, 0 genres, 1 playlist\n")
+
+
+@pytest.fixture
+def small_scan_cap(monkeypatch: pytest.MonkeyPatch) -> int:
+    cap = 10
+    monkeypatch.setattr("roonctl.browsing.SCAN_MAX_ITEMS", cap)
+    monkeypatch.setattr("roonctl.catalog.SCAN_MAX_ITEMS", cap)
+    return cap
+
+
+def test_stats_warns_when_the_scan_cap_cut_a_level_short(
+    paired: dict[str, str], library: FakeRoonCore, small_scan_cap: int
+) -> None:
+    code, data, err = json_out(["stats"], paired)
+    assert code == 0, err
+    assert data["counts"]["tracks"] == 17
+    assert data["warnings"] == [f"read only {small_scan_cap} of 17 tracks; roonctl scans at most {small_scan_cap} rows"]
+    code, out, _ = run_cli(["--human", "stats"], paired)
+    assert f"Warning: read only {small_scan_cap} of 17 tracks" in out
+
+
+def test_radio_now_warns_when_the_scan_cap_cut_the_library_short(
+    paired: dict[str, str], library: FakeRoonCore, small_scan_cap: int
+) -> None:
+    play(library, "Wonderwall (Remastered)", "Oasis")
+    code, data, err = json_out(["--dry-run", "--zone", ZONE, "radio-now"], paired)
+    assert code == 0, err
+    assert data["warnings"] == [f"read only {small_scan_cap} of 17 tracks; roonctl scans at most {small_scan_cap} rows"]
+    play(library, "Yellow", "Coldplay")
+    code, _out, err = run_cli(["--zone", ZONE, "radio-now"], paired)
+    assert code == 5
+    assert "larger" in json.loads(err)["error"]["message"]
 
 
 @pytest.mark.parametrize(
@@ -136,7 +177,7 @@ def test_radio_now_dry_run_resolves_the_exact_library_track_and_sends_nothing(
     play(library, "Live Forever (2014 Remaster)", "Oasis")
     code, data, err = json_out(["--dry-run", "--zone", ZONE, "radio-now"], paired)
     assert code == 0, err
-    assert data["resolved_by"] == "library"
+    assert "resolved_by" not in data
     assert data["seed"] == {
         "title": "Live Forever (2014 Remaster)",
         "artist": "Oasis",
@@ -204,6 +245,46 @@ def test_radio_now_treats_identical_library_rows_as_copies(paired: dict[str, str
     code, data, err = json_out(["--dry-run", "--zone", ZONE, "radio-now"], paired)
     assert code == 0, err
     assert data["copies"] == 2
+    assert data["warnings"] == ["2 identical library rows match this track; the first was used"]
+
+
+def test_radio_now_does_not_mistake_a_with_subtitle_for_the_same_song(
+    paired: dict[str, str], core: FakeRoonCore
+) -> None:
+    core.library = LibraryFixture(tracks=(("Forever (With You)", "Band"), ("Forever", "Band")), albums=(), artists=())
+    play(core, "Forever", "Band")
+    code, data, err = json_out(["--dry-run", "--zone", ZONE, "radio-now"], paired)
+    assert code == 0, err
+    assert data["seed"]["library"]["title"] == "Forever"
+    assert data["copies"] == 1
+    assert "warnings" not in data
+
+
+def test_radio_now_refuses_a_streamed_track_that_only_credits_its_artist(
+    paired: dict[str, str], core: FakeRoonCore
+) -> None:
+    core.library = LibraryFixture(tracks=(("Hurt", "Nine Inch Nails, Trent Reznor"),), albums=(), artists=())
+    play(core, "Hurt", "Trent Reznor")
+    code, _out, err = run_cli(["--zone", ZONE, "radio-now"], paired)
+    assert code == 5
+    assert json.loads(err)["error"]["code"] == "now_not_resolvable"
+    assert core.executed == []
+
+
+def test_radio_now_refuses_titles_that_only_fold_equal(paired: dict[str, str], core: FakeRoonCore) -> None:
+    core.library = LibraryFixture(tracks=(("Song (Clean)", "Band"), ("Song [Explicit]", "Band")), albums=(), artists=())
+    play(core, "Song", "Band")
+    code, _out, err = run_cli(["--zone", ZONE, "radio-now"], paired)
+    assert code == 6
+    assert json.loads(err)["error"]["code"] == "ambiguous_now_playing"
+    assert core.executed == []
+
+
+def test_radio_now_with_no_artist_line_says_so(paired: dict[str, str], library: FakeRoonCore) -> None:
+    play(library, "Some Station", "")
+    code, _out, err = run_cli(["--zone", ZONE, "radio-now"], paired)
+    assert code == 5
+    assert "no artist line" in json.loads(err)["error"]["message"]
 
 
 def test_radio_now_with_nothing_playing(paired: dict[str, str], library: FakeRoonCore) -> None:

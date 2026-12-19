@@ -1,20 +1,20 @@
 """Fold track titles and artist names so the same thing written two ways compares equal.
 
-Two catalogues never spell a song the same way: one says ``Wonderwall - Remastered``,
-the other ``Wonderwall (2014 Remaster)``; one credits ``Beyoncé``, the other ``Beyonce``.
-These are pure functions with no I/O, so every rule is a table-driven test.
+Roon spells one song differently from place to place: a now-playing line says
+``Wonderwall (2014 Remaster)``, the library row ``Wonderwall - Remastered``; one credits
+``Beyoncé``, the other ``Beyonce``. These are pure functions with no I/O, so every rule
+is a table-driven test.
 
-Titles keep what makes a recording *different*: ``(Live at Knebworth)``, ``(Acoustic)``
-and ``(Demo)`` survive folding, so a live version only matches a live version. Only
-packaging noise is dropped: remaster notes, mono/stereo labels, ``Album Version``,
-``Explicit`` and featured-artist credits.
+Titles keep what makes a recording *different*: ``(Live at Knebworth)``, ``(Acoustic)``,
+``(With You)`` and ``(Demo)`` survive folding, so a live version only matches a live
+version. Only packaging noise is dropped: remaster notes, mono/stereo labels,
+``Album Version``, ``Explicit`` and featured-artist credits.
 """
 
 from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Sequence
 
 from .resolve import fold_name
 
@@ -29,7 +29,7 @@ _NOISE = re.compile(
         |explicit(?:\ version)?
         |clean(?:\ version)?
         |bonus\ track
-        |(?:feat|ft|featuring|with)\b.*
+        |(?:feat|ft|featuring)\b.*
     )$""",
     re.VERBOSE,
 )
@@ -38,8 +38,6 @@ _FEATURED_TAIL = re.compile(r" (?:feat|ft|featuring)\.? .+$")
 _NOT_WORD = re.compile(r"[^\w]+")
 _JOINERS = re.compile(r" / | ?; ?| (?:feat\.?|ft\.?|featuring) ", re.IGNORECASE)
 _NOISE_PARTS = re.compile(r" - |, ?")
-# How many neighbouring comma-separated credits may spell one artist ("Earth, Wind & Fire").
-_MAX_NAME_PARTS = 4
 
 
 def _strip_marks(text: str) -> str:
@@ -84,6 +82,15 @@ def _drop_noise_suffixes(text: str) -> str:
         text = head
 
 
+def plain_title(title: str) -> str:
+    """The title as written, only case and runs of whitespace folded; nothing is dropped.
+
+    >>> plain_title("Forever  (With You)")
+    'forever (with you)'
+    """
+    return _squash(fold_name(title))
+
+
 def fold_title(title: str) -> str:
     """The comparison key for a track title.
 
@@ -92,7 +99,7 @@ def fold_title(title: str) -> str:
     >>> fold_title("Wonderwall (Live at Knebworth)")
     'wonderwall live at knebworth'
     """
-    text = _drop_noise_suffixes(_drop_noise_groups(_squash(fold_name(title))))
+    text = _drop_noise_suffixes(_drop_noise_groups(plain_title(title)))
     return _plain(_FEATURED_TAIL.sub("", text))
 
 
@@ -119,16 +126,3 @@ def split_credits(credits: str | None) -> tuple[str, ...]:
     for chunk in _squash(credits).split(","):
         parts.extend(piece for piece in _JOINERS.split(chunk) if piece.strip())
     return tuple(folded for folded in (fold_artist(part) for part in parts) if folded)
-
-
-def credit_position(artist: str, credits: Sequence[str]) -> int | None:
-    """The first position at which ``artist`` is credited, or ``None``.
-
-    ``artist`` and ``credits`` are already folded. A name that itself contains a comma
-    is spread over neighbouring credits, so up to four of them are joined and compared.
-    """
-    for start in range(len(credits)):
-        for size in range(1, _MAX_NAME_PARTS + 1):
-            if start + size <= len(credits) and " ".join(credits[start : start + size]) == artist:
-                return start
-    return None

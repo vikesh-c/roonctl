@@ -319,7 +319,7 @@ COMMANDS: dict[str, CommandSpec] = {
         examples=("roonctl stats", "roonctl stats --top 5 --compact"),
     ),
     "radio-now": CommandSpec(
-        "Start Roon Radio from the track the zone is playing now, found exactly in the library (replaces the queue).",
+        "Start Roon Radio from the playing track, matched in the library by title and artist (replaces the queue).",
         changes_state=True,
         dry_run=True,
         output="radio_now",

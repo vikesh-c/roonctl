@@ -242,11 +242,15 @@ with commas (`Earth, Wind & Fire`) is read as one artist when the library owns i
 formats, so `unavailable` lists them and none is guessed.
 
 **`radio-now`** starts Roon Radio from the track the zone is playing. It reads the zone's
-now-playing title and artist, finds the one library track with that folded title that
-credits the whole artist line, and runs its `Start Radio` action; no Core-wide search is
-used. A streamed track, or two different library tracks that both fit, exits 5
-(`now_not_resolvable`) or 6 (`ambiguous_now_playing`) instead of guessing; use
-`play-radio --search` for those. It **replaces the zone's queue**: run `--dry-run` first.
+now-playing title and artist, finds the one library track with that title (case,
+punctuation and remaster labels ignored; an identical title wins over a folded one)
+whose first credit is the playing artist and that credits the rest of the artist line,
+and runs its `Start Radio` action; no Core-wide search is used. A song that only credits
+the artist as a writer or producer does not match, and identical rows are copies (the
+first is used, with a warning). A streamed track, or two different library tracks that
+both fit, exits 5 (`now_not_resolvable`) or 6 (`ambiguous_now_playing`) instead of
+guessing; use `play-radio --search` for those. It **replaces the zone's queue**: run
+`--dry-run` first.
 
 ## Watch
 

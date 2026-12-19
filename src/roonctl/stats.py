@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from .browsing import Level
-from .catalog import library_browser, load_hierarchy, load_tracks
+from .catalog import incomplete_warning, library_browser, load_hierarchy, load_tracks
 from .models import BrowseItem
 from .names import fold_artist
 from .services import BrowseService, list_of
@@ -44,9 +44,10 @@ class LibraryStats:
     top_by_tracks: list[Tally]
     top_by_albums: list[Tally]
     genres: list[GenreTally]
+    warnings: list[str]
 
     def to_dict(self, top: int) -> dict[str, object]:
-        return {
+        report: dict[str, object] = {
             "counts": dict(self.counts),
             "top_artists_by_tracks": [{"artist": t.name, "tracks": t.count} for t in self.top_by_tracks[:top]],
             "top_artists_by_albums": [{"artist": t.name, "albums": t.count} for t in self.top_by_albums[:top]],
@@ -54,6 +55,9 @@ class LibraryStats:
             "top": top,
             "unavailable": list(NOT_AVAILABLE),
         }
+        if self.warnings:
+            report["warnings"] = list(self.warnings)
+        return report
 
 
 def _header_count(service: BrowseService, hierarchy: str) -> int:
@@ -130,4 +134,9 @@ def read_library_stats(service: BrowseService) -> LibraryStats:
         top_by_tracks=_tracks_per_artist(tracks.items, owned),
         top_by_albums=_albums_per_artist(albums.items),
         genres=_genres(genres.items),
+        warnings=[
+            warning
+            for level, what in ((tracks, "tracks"), (albums, "albums"), (artists, "artists"), (genres, "genres"))
+            for warning in incomplete_warning(level, what)
+        ],
     )
