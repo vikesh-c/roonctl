@@ -8,6 +8,7 @@ import click
 
 from ..browsing import Level, PlayOutcome, play_item
 from ..catalog import TrackIndex, find_playing_track, incomplete_warning, is_incomplete, library_browser, load_tracks
+from ..client import RoonClient
 from ..errors import NotFoundError
 from ..models import BrowseItem, as_mapping
 from ..resolve import ResolvedZone
@@ -86,7 +87,14 @@ def radio_now(state: State) -> None:
     level = load_tracks(library_browser(client.browse, "browse", zone_id=zone.zone_id))
     index = TrackIndex(level.items)
     row, copies = find_playing_track(index, title, artist or "", complete=not is_incomplete(level))
-    before = zone_now(client, zone.zone_id)
+    outcome = _start_radio(state, client, zone, row)
+    outcome.warnings.extend(_radio_warnings(level, copies))
+    emit(state, _radio_payload(zone, (title, artist), row, copies, outcome), _human_radio)
+
+
+def _start_radio(state: State, client: RoonClient, zone: ResolvedZone, row: BrowseItem) -> PlayOutcome:
+    """Run the row's radio action; a real run is verified against the zone read first."""
+    before = None if state.dry_run else zone_now(client, zone.zone_id)
     outcome = play_item(
         client.browse,
         row.get("item_key", ""),
@@ -95,12 +103,11 @@ def radio_now(state: State) -> None:
         dry_run=state.dry_run,
         item_hint=row.get("hint"),
     )
-    if not state.dry_run:
+    if before is not None:
         verify_action_effect(
             client, zone, action=outcome.action, item_title=outcome.item_title, leaf=outcome.leaf, before=before
         )
-    outcome.warnings.extend(_radio_warnings(level, copies))
-    emit(state, _radio_payload(zone, (title, artist), row, copies, outcome), _human_radio)
+    return outcome
 
 
 def _now_playing_lines(zone: ResolvedZone) -> tuple[str, str | None]:

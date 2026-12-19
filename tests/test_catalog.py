@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import pytest
 
 from roonctl.browsing import SCAN_MAX_ITEMS, Level
 from roonctl.catalog import TrackIndex, find_playing_track, incomplete_warning, is_incomplete
 from roonctl.errors import AmbiguousError, NotFoundError
 from roonctl.models import BrowseItem, BrowseList
+from roonctl.names import split_credits
 
 from .demo_library import DEMO_LIBRARY
 
@@ -132,3 +135,13 @@ def test_different_rows_that_both_fit_are_refused_not_guessed() -> None:
         find_playing_track(twins, "Creep", "Radiohead")
     assert raised.value.code == "ambiguous_now_playing"
     assert len(raised.value.details["candidates"]) == 2  # type: ignore[arg-type]
+
+
+def test_credits_are_folded_only_for_rows_that_share_the_playing_title() -> None:
+    library = rows(*[(f"Song {n}", f"Artist {n}, Writer {n}") for n in range(50)], ("Song 7", "Someone Else"))
+    with patch("roonctl.catalog.split_credits", wraps=split_credits) as spy:
+        index = TrackIndex(library)
+        assert spy.call_count == 0
+        row, copies = find_playing_track(index, "Song 7", "Artist 7")
+    assert (row["subtitle"], copies) == ("Artist 7, Writer 7", 1)
+    assert spy.call_count == 3, "the two rows titled Song 7 and the playing artist line, nothing else"

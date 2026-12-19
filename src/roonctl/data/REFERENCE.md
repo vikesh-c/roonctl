@@ -223,6 +223,25 @@ valid in a later process. Use `play`, `play-radio`, `action` or `play-all` with
 items share a title, use the field filters and `--index` described above instead of
 trying to carry a key between processes.
 
+## Transport, zone and config commands
+
+The commands the sections above do not show, so an agent can find them without
+`commands --json`. They take the global flags above, and the state-changing ones take
+`--dry-run`.
+
+```bash
+roonctl pause --zone Office                  # also: playpause, stop, previous
+roonctl pause-all                            # every zone, one request; --zone cannot narrow it
+roonctl auto-radio on --zone Office          # on, off or toggle Roon Radio's continuation
+roonctl standby --output Desk                # also: toggle-standby, convenience-switch
+roonctl config show                          # effective config, never tokens
+roonctl config path                          # config and token file paths
+roonctl config init                          # empty config file; refuses to overwrite one
+roonctl config core list                     # also: config core add NAME --host HOST, config core use NAME, config core remove NAME
+roonctl config profile list                  # also: config profile add NAME, config profile use NAME, config profile remove NAME
+roonctl skill path                           # path of the bundled SKILL.md
+```
+
 ## Discover: stats, radio-now
 
 Two commands that answer "what is in my library" and "play more like this". Both talk

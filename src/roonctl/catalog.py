@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 
 from .browsing import SCAN_MAX_ITEMS, Browser, Level
 from .errors import AmbiguousError, NotFoundError
@@ -53,12 +54,21 @@ def is_incomplete(level: Level) -> bool:
 
 @dataclass(frozen=True)
 class LibraryTrack:
-    """One library track row with its title and credits prepared for comparison."""
+    """One library track row; its plain title and credits are prepared on first use.
+
+    Only the rows that share the playing title are ever compared, so folding the other
+    rows' credits would be wasted work (about 0.5 s at 50,000 rows).
+    """
 
     row: BrowseItem
-    title: str
-    title_key: str
-    credits: tuple[str, ...]
+
+    @cached_property
+    def title(self) -> str:
+        return plain_title(self.row.get("title", ""))
+
+    @cached_property
+    def credits(self) -> tuple[str, ...]:
+        return split_credits(self.row.get("subtitle"))
 
 
 class TrackIndex:
@@ -67,9 +77,7 @@ class TrackIndex:
     def __init__(self, rows: Iterable[BrowseItem]) -> None:
         self._by_title: dict[str, list[LibraryTrack]] = defaultdict(list)
         for row in rows:
-            raw = row.get("title", "")
-            track = LibraryTrack(row, plain_title(raw), fold_title(raw), split_credits(row.get("subtitle")))
-            self._by_title[track.title_key].append(track)
+            self._by_title[fold_title(row.get("title", ""))].append(LibraryTrack(row))
 
     def titled(self, title: str) -> list[LibraryTrack]:
         """Every track whose folded title equals the folded ``title``."""

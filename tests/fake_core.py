@@ -733,6 +733,9 @@ class FakeRoonCore:
     # processes sharing an extension id; the client is expected to retry.
     close_first_registrations: int = 0
     registration_attempts: int = 0
+    # Seconds to hold the answer to the Nth registration (1-based), as a Core busy with a
+    # fresh handshake does; the fake keeps serving other frames meanwhile.
+    registration_stalls: dict[int, float] = field(default_factory=dict)
     # Answer get_image with nothing at all, as Roon does for an unknown image key.
     silent_images: bool = False
     # Accept browse play/queue actions but leave the zone untouched, as a Core that
@@ -919,7 +922,19 @@ class FakeRoonCore:
                 self._tasks.add(task)
                 task.add_done_callback(self._tasks.discard)
             return []
-        return self._register(request_id, body)
+        payloads = self._register(request_id, body)
+        stall = self.registration_stalls.get(self.registration_attempts)
+        if stall is None:
+            return payloads
+        task = asyncio.create_task(self._send_after(stall, connection, payloads))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return []
+
+    async def _send_after(self, delay: float, connection: ServerConnection, payloads: list[bytes]) -> None:
+        await asyncio.sleep(delay)
+        for payload in payloads:
+            await self._safe_send(connection, payload)
 
     def _register(self, request_id: int, body: dict[str, Any]) -> list[bytes]:
         """Mirror Roon 2.x: registration is answered with CONTINUE, never COMPLETE."""

@@ -23,7 +23,7 @@ All notable changes are recorded here. The format follows
 
 - Every 1.0 command, flag, JSON field and exit code is unchanged.
 - `roonctl` talks only to your Roon Core.
-- 966 tests.
+- 973 tests.
 
 ## [1.0.7] - 2026-12-18
 

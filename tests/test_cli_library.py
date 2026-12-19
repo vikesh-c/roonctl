@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from unittest.mock import patch
 
 import pytest
 
 from roonctl.stats import NOT_AVAILABLE, primary_artist
+from roonctl.verify import zone_now
 
 from .demo_library import DEMO_LIBRARY
 from .fake_core import FakeRoonCore, LibraryFixture
@@ -190,6 +192,17 @@ def test_radio_now_dry_run_resolves_the_exact_library_track_and_sends_nothing(
         True,
     )
     assert library.executed == []
+
+
+def test_radio_now_reads_the_zone_back_only_when_it_will_verify(paired: dict[str, str], library: FakeRoonCore) -> None:
+    play(library, "Karma Police", "Radiohead")
+    with patch("roonctl.cli.library.zone_now", wraps=zone_now) as spy:
+        code, _data, err = json_out(["--dry-run", "--zone", ZONE, "radio-now"], paired)
+        assert code == 0, err
+        assert spy.call_count == 0
+        code, _data, err = json_out(["--zone", ZONE, "radio-now"], paired)
+        assert code == 0, err
+        assert spy.call_count == 1
 
 
 def test_radio_now_starts_radio_from_that_track_and_verifies_the_zone(

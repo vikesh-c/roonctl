@@ -1,8 +1,9 @@
 """The live watch stream, exercised as a real process so signals are real.
 
 Every case waits for the event it needs on stdout instead of sleeping a fixed
-interval, and uses sub-second keepalive/ping timeouts, so the process exits as soon as
-the behaviour under test has happened.
+interval. Cases that end the stream on purpose use sub-second keepalive and ping
+timeouts so the process exits as soon as the behaviour under test has happened; the
+reconnect cases keep the default timers, because a reconnect must finish inside them.
 """
 
 from __future__ import annotations
@@ -127,6 +128,57 @@ def test_watch_reconnects_with_a_fresh_snapshot(paired: dict[str, str], core: Fa
     assert len(snapshots) == 2
     assert any(event["event"] == "zone" for event in events[snapshots[1] :])
     assert events[-1]["reason"] == "max_events"
+
+
+def test_watch_reconnect_survives_a_slow_second_registration(paired: dict[str, str], core: FakeRoonCore) -> None:
+    """A Core that takes 0.7 s to answer the replacement handshake must not end the stream.
+
+    With the default timers the handshake has ``keepalive + ping_timeout`` seconds, so a
+    0.7 s answer is well inside it. The same stall under ``--keepalive 0.3 --ping-timeout 0.2``
+    (the old test's flags) overruns the 0.5 s floor and ends in ``connection_lost``: that is
+    what made ``test_watch_reconnects_with_a_fresh_snapshot`` flaky on a slow runner.
+    """
+    core.registration_stalls = {2: 0.7}
+    process = _watch(["--json", "watch", "--zone", "Zone One", "--max-events", "3", "--heartbeat", "0"], paired)
+    events: list[dict] = []
+    _read_until(process, "snapshot", events)
+    core.drop_connections()
+    _read_until(process, "snapshot", events)
+    core.emit_zone_change()
+    out, err = process.communicate(timeout=15)
+    events.extend(_events(out))
+    assert process.returncode == 0, (out, err)
+    assert core.registration_attempts == 2
+    assert [event["event"] for event in events].count("snapshot") == 2
+    assert events[-1]["reason"] == "max_events"
+
+
+def test_watch_reconnect_under_a_half_second_window_ends_when_the_handshake_stalls(
+    paired: dict[str, str], core: FakeRoonCore
+) -> None:
+    """The failure the test above guards against, shown on purpose with the short timers."""
+    core.registration_stalls = {2: 0.7}
+    args = [
+        "watch",
+        "--zone",
+        "Zone One",
+        "--duration",
+        "10",
+        "--heartbeat",
+        "0",
+        "--keepalive",
+        "0.3",
+        "--ping-timeout",
+        "0.2",
+    ]
+    process = _watch(args, paired)
+    events: list[dict] = []
+    _read_until(process, "snapshot", events)
+    core.drop_connections()
+    out, err = process.communicate(timeout=15)
+    events.extend(_events(out))
+    assert process.returncode == 3, (out, err)
+    assert events[-1]["reason"] == "connection_lost"
 
 
 def test_watch_unknown_zone_fails_before_streaming(paired: dict[str, str]) -> None:
